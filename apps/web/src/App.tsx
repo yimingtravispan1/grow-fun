@@ -6,10 +6,11 @@ import type {
   PracticeSubmission,
 } from "@growfun/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LessonPlayer } from "./LessonPlayer.js";
 import { LessonPreview } from "./LessonPreview.js";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3000";
-type Screen = "welcome" | "listening" | "speaking" | "report";
+type Screen = "welcome" | "lesson" | "listening" | "speaking" | "report";
 type ListeningAttempt = PracticeSubmission["listeningAttempts"][number];
 type Rating = PracticeSubmission["parentObservation"];
 
@@ -78,7 +79,7 @@ export default function App() {
 
   const progress = useMemo(() => {
     if (!exercise) return 0;
-    if (screen === "welcome") return 0;
+    if (screen === "welcome" || screen === "lesson") return 0;
     if (screen === "listening") return Math.round((attempts.length / exercise.listeningTrials.length) * 60);
     if (screen === "speaking") return 78;
     return 100;
@@ -279,7 +280,12 @@ export default function App() {
             generating={generating}
             onGenerate={generateLesson}
             onStart={() => { setError(null); setTrialStartedAt(Date.now()); setScreen("listening"); }}
+            onStartLesson={() => { setError(null); setScreen("lesson"); }}
           />
+        ) : null}
+
+        {screen === "lesson" && lesson ? (
+          <LessonPlayer apiUrl={API_URL} key={lesson.id} lesson={lesson} onExit={() => setScreen("welcome")} />
         ) : null}
 
         {screen === "listening" && trial ? (
@@ -387,6 +393,7 @@ function Welcome({
   exercise,
   lesson,
   onStart,
+  onStartLesson,
   onGenerate,
   generating,
   error,
@@ -394,6 +401,7 @@ function Welcome({
   exercise: PracticeExercise;
   lesson: LessonPlan | null;
   onStart: () => void;
+  onStartLesson: () => void;
   onGenerate: (request: LessonGenerationRequest) => Promise<void>;
   generating: boolean;
   error: string | null;
@@ -471,7 +479,7 @@ function Welcome({
         </form>
       </section>
 
-      {lesson ? <LessonPreview lesson={lesson} onStartLegacy={onStart} /> : <section className="hero-grid generated-preview">
+      {lesson ? <LessonPreview lesson={lesson} onStartLegacy={onStart} onStartLesson={onStartLesson} /> : <section className="hero-grid generated-preview">
       <div className="hero-copy">
         <span className="eyebrow">当前生成结果</span>
         <h1>{exercise.title}</h1>

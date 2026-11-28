@@ -438,3 +438,102 @@ export const practiceFeedbackSchema = z.object({
   helpful: z.boolean(),
   note: z.string().trim().max(300),
 });
+
+export const activityAnswerSubmissionSchema = z.object({
+  lessonId: z.string().min(1),
+  activityId: z.string().min(1),
+  response: z.string().trim().min(1).max(300),
+});
+
+export type ActivityAnswerSubmission = z.infer<typeof activityAnswerSubmissionSchema>;
+
+export const activityAnswerResultSchema = z.object({
+  lessonId: z.string().min(1),
+  activityId: z.string().min(1),
+  /** null for open guided-speaking tasks, which have an example rather than one correct answer. */
+  correct: z.boolean().nullable(),
+  referenceAnswer: z.string().min(1),
+  explanation: z.string().min(1),
+  feedback: z.string().min(1),
+});
+
+export type ActivityAnswerResult = z.infer<typeof activityAnswerResultSchema>;
+
+/**
+ * Intents the post-answer tutor recognizes. Anything outside the current exercise is
+ * `off_topic` and never reaches the answering model's reply.
+ */
+export const tutorIntentSchema = z.enum([
+  "question_about_activity",
+  "understood",
+  "continue_practice",
+  "exit_lesson",
+  "off_topic",
+]);
+
+export type TutorIntent = z.infer<typeof tutorIntentSchema>;
+
+export const tutorNextStepSchema = z.enum([
+  "await_question",
+  "confirm_understanding",
+  "offer_continue_or_exit",
+  "advance",
+  "end_lesson",
+]);
+
+export type TutorNextStep = z.infer<typeof tutorNextStepSchema>;
+
+export const tutorMessageSchema = z.object({
+  role: z.enum(["learner", "tutor"]),
+  content: z.string().trim().min(1).max(800),
+});
+
+export type TutorMessage = z.infer<typeof tutorMessageSchema>;
+
+export const MAX_TUTOR_QUESTIONS_PER_ACTIVITY = 6;
+
+export const tutorChatRequestSchema = z.object({
+  lessonId: z.string().min(1),
+  activityId: z.string().min(1),
+  learnerResponse: z.string().trim().max(300),
+  history: z.array(tutorMessageSchema).max(24),
+  message: z.string().trim().min(1).max(300),
+});
+
+export type TutorChatRequest = z.infer<typeof tutorChatRequestSchema>;
+
+export const tutorChatResponseSchema = z.object({
+  intent: tutorIntentSchema,
+  reply: z.string().min(1).max(800),
+  nextStep: tutorNextStepSchema,
+  isLastActivity: z.boolean(),
+  questionsRemaining: z.number().int().min(0),
+  classification: z.object({
+    source: z.enum(["rules", "memory", "openai", "open_source"]),
+    confidence: z.number().min(0).max(1),
+  }),
+});
+
+export type TutorChatResponse = z.infer<typeof tutorChatResponseSchema>;
+
+/** Structured output of one tutor model call: intent plus a draft reply the program may discard. */
+export const tutorAgentResultSchema = z.object({
+  intent: tutorIntentSchema,
+  confidence: z.number().min(0).max(1),
+  reply: z.string().max(800),
+});
+
+export type TutorAgentResult = z.infer<typeof tutorAgentResultSchema>;
+
+export interface PracticeTutorAgent {
+  readonly mode: "memory" | "openai" | "open_source";
+  readonly modelVersion: string | null;
+  respond(input: {
+    lesson: Pick<LessonPlan, "title" | "learningObjectives" | "request">;
+    activity: LessonActivity;
+    learnerResponse: string;
+    answerCorrect: boolean | null;
+    history: TutorMessage[];
+    message: string;
+  }): Promise<TutorAgentResult>;
+}

@@ -10,6 +10,8 @@ import { createMemoryLessonAgent } from "./lesson/memory-lesson-agent.js";
 import { createMemoryLessonReviewAgent } from "./lesson/lesson-review-agents.js";
 import { memoryLanguageAssessmentProvider } from "./scoring/memory-language-provider.js";
 import { createScoringAgent } from "./scoring/scoring-agent.js";
+import { createMemoryTutorAgent } from "./tutor/memory-tutor-agent.js";
+import { createPracticeTutor } from "./tutor/practice-tutor.js";
 
 describe("API", () => {
   it("reports health", async () => {
@@ -177,6 +179,59 @@ describe("API", () => {
     expect(response.json().activities).toHaveLength(4);
     expect(response.json().orchestration.status).toBe("published");
     expect(response.json().evidence[0].knowledgeId).toBe("method-purposeful-oral-language");
+    await app.close();
+  });
+
+  it("checks a lesson answer and runs the post-answer tutor dialog", async () => {
+    const history = new InMemoryLessonHistoryStore();
+    const orchestrator = createLessonOrchestrator({
+      retriever: localKnowledgeRetriever,
+      generationAgent: createMemoryLessonAgent(),
+      reviewAgent: createMemoryLessonReviewAgent(),
+      history,
+      reviewMode: "never",
+    });
+    const app = buildApp(memoryAiProvider, localKnowledgeRetriever, undefined, undefined, orchestrator, {
+      lessons: history,
+      tutor: createPracticeTutor(createMemoryTutorAgent()),
+    });
+    const lesson = (
+      await app.inject({
+        method: "POST",
+        url: "/v1/lessons/generate",
+        payload: { learnerId: "tutor-api", childAgeBand: "6–8 岁", prompt: "水果主题的听说练习", activityCount: 3 },
+      })
+    ).json();
+    const activity = lesson.activities[0];
+
+    const answer = await app.inject({
+      method: "POST",
+      url: "/v1/lessons/answer",
+      payload: { lessonId: lesson.id, activityId: activity.id, response: activity.answer },
+    });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json().correct).toBe(activity.type === "guided_speaking" ? null : true);
+
+    const offTopic = await app.inject({
+      method: "POST",
+      url: "/v1/lessons/tutor",
+      payload: { lessonId: lesson.id, activityId: activity.id, learnerResponse: activity.answer, history: [], message: "今天天气怎么样？" },
+    });
+    expect(offTopic.json()).toMatchObject({ intent: "off_topic", nextStep: "await_question" });
+
+    const understood = await app.inject({
+      method: "POST",
+      url: "/v1/lessons/tutor",
+      payload: { lessonId: lesson.id, activityId: activity.id, learnerResponse: activity.answer, history: [], message: "明白了" },
+    });
+    expect(understood.json()).toMatchObject({ intent: "understood", nextStep: "offer_continue_or_exit" });
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/v1/lessons/tutor",
+      payload: { lessonId: "lesson-missing", activityId: activity.id, learnerResponse: "", history: [], message: "懂了" },
+    });
+    expect(missing.statusCode).toBe(404);
     await app.close();
   });
 });
