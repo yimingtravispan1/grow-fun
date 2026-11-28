@@ -1,292 +1,191 @@
 # Project Blueprint
 
-Status: Draft v0.3  
-Last updated: 2026-09-28  
+Status: Draft v0.4
+Last updated: 2026-11-19
 Purpose: Single source of truth for product and engineering decisions
 
 ## 1. Product intent
 
-GrowFun is testing a parent-guided English sound-discrimination and pronunciation product built around a short parent/child journey. The MVP is designed to learn whether this focused activity creates real value, not to demonstrate the maximum capability of an AI framework.
+GrowFun helps **IELTS and TOEFL iBT candidates** practise in the real task formats and get criterion-level feedback in their own language. Chinese-speaking candidates are the launch audience. Beyond exam drills, the platform hosts **open-ended English-learning agent interactions** (mock examiners, language helpers and future modes) built on the same contracts.
+
+The earlier parent-guided children's pronunciation product has been retired from this codebase. A non-exam flow will be redesigned later as a separate track.
 
 Known constraints:
 
-- Target an MVP in 6–8 weeks.
-- Pilot with roughly 20–30 families.
-- Aim for a 10–15 minute daily experience.
-- Preserve the ability to replace AI, workflow, data, and infrastructure providers.
+- The demo must work offline (memory providers) and with OpenAI or OpenAI-compatible open-source models.
+- Every third-party dependency stays behind an application-owned interface.
+- No official test content is reproduced, and no estimate is presented as an official score.
 
-Pronunciation and listening are the current product hypothesis, not yet validated demand. Exact age range, activity progression, market, and pricing remain open decisions.
+Exam-prep demand, target segment, pricing and the effect of feedback on real exam outcomes are unvalidated. See `FOUNDER_VALIDATION.md`.
 
 ## 2. Product principles
 
-1. Validate behavior before scaling architecture.
-2. A parent must understand the value without understanding AI.
-3. The parent remains in control of child-facing experiences.
-4. Collect the minimum child and family data necessary.
-5. Every third-party dependency sits behind an application-owned interface.
-6. Prefer observable, deterministic workflows before autonomous behavior.
-7. Documentation changes with the product; it is not a post-development report.
+1. Practise the real task format; feedback must map to the exam's scoring criteria.
+2. Show evidence: every band estimate quotes the learner's own response, and every generated set shows its sources.
+3. Never fake precision. Criteria without a calibrated assessor are `not_assessed`, and every estimate carries a disclaimer and confidence.
+4. Explanations in the learner's language; target content in English.
+5. Deterministic code owns correctness gates, retries, publishing and session limits; models propose.
+6. Every provider sits behind a port, so models, retrieval and storage can be swapped.
+7. Documentation changes with the product.
 
-## 3. MVP scope
+## 3. Scope
 
-### Included
+### Included now
 
-- Minimal family onboarding and consent checkpoint
-- A single defined daily learning journey
-- Retrieval from an internally reviewed pronunciation knowledge set
-- Playable system-voice examples for listening practice
-- Visible source evidence for parents and reviewers
-- AI-assisted generation or adaptation through a provider-neutral API
-- Session completion and lightweight progress history
-- Parent feedback after a session
-- Operational logging, error reporting, and basic product analytics
-- A safe fallback when the AI provider is unavailable
-- A web-first listening and speaking practice flow with local recording
-- Evidence-backed scoring for listening, task completion, content, and text grammar
-- An explicit `not_assessed` result for pronunciation until a suitable acoustic provider is integrated
+- Exam and task catalog for IELTS (7 task types) and TOEFL iBT 2026 (12 task types)
+- Practice-set generation with exam-scoped RAG, deterministic validation, novelty checks and conditional review
+- Server-side objective grading; answer keys never sent before submission
+- Criterion-based writing and speaking (transcript) assessment with band estimates, evidence, corrections and next steps
+- Deterministic TOEFL Listen and Repeat scoring
+- Bounded multi-turn interactions: mock speaking interview, language helper
+- Support languages `zh-CN` (default) and `en`, extensible by catalog
+- Web client with system-voice listening playback and browser dictation for speaking transcripts
 
 ### Excluded until validated
 
-- Multi-agent systems
-- General-purpose autonomous planning
-- Complex LangGraph graphs
-- Social features and public child profiles
-- Large content marketplaces
-- Premature multi-region or enterprise infrastructure
-- Long-term memory based on unreviewed conversation archives
-- Production pronunciation scoring or automated learning-outcome claims
+- Acoustic pronunciation/delivery scoring (needs a calibrated provider and an evaluation set)
+- Full-length timed mock exams and adaptive test simulation
+- Persistent accounts, progress history and study plans across sessions
+- Payments, teacher marketplace and human-marker workflows
+- Non-exam learning tracks (to be redesigned)
+- Mobile exam flow (the mobile app is currently a placeholder)
 
-## 4. Provisional user journey
+## 4. Provisional learner journey
 
-1. Parent creates a family profile and acknowledges data/AI disclosures.
-2. Parent supplies only the context required for today's activity.
-3. System prepares a short daily plan through the workflow service.
-4. Parent and child complete the guided activity.
-5. Parent confirms completion and gives lightweight feedback.
-6. System stores a structured progress event and proposes the next session.
-
-This journey is provisional. Replace it with evidence from the concierge experiment before building deep feature branches.
+1. Learner selects exam, task types, focus, target score, time available and support language.
+2. System generates an original practice set grounded in reviewed exam knowledge.
+3. Learner answers objective items and receives graded explanations.
+4. Learner writes or speaks open responses and receives per-criterion band estimates and corrections, then revises.
+5. Learner optionally practises speaking with the AI examiner or asks the language helper.
+6. *(Future)* Results feed a study plan and progress history.
 
 ## 5. Architecture
 
 ```text
-Web app       Expo mobile app
-      \         /
-Application API
-      |
-Use cases / workflow and scoring ports
-   |              |               |
-AI/scoring port  Knowledge port  Repository ports
-   |              |               |
-OpenAI/local     Local/OpenAI     Supabase
-adapters         retrievers       adapters
+Web app        Expo app (placeholder)
+       \        /
+     Fastify API (composition root: wiring.ts)
+        |
+  Practice orchestrator · Objective grader · Assessment service · Interaction service
+        |                    |                     |                    |
+  Generation/Review agents   KnowledgeRetriever    ResponseAssessmentProvider   InteractionAgent
+        |                    |                     |                    |
+  StructuredClient (OpenAI Responses | OpenAI-compatible Chat Completions) | memory implementations
 ```
 
-The domain and use cases may depend only on ports. Provider adapters may depend on vendor SDKs; domain packages may not.
+- `packages/domain` holds catalogs, Zod contracts and ports. It must not import SDKs or frameworks.
+- `apps/api/src/wiring.ts` is the only place that chooses concrete adapters.
+- `StructuredClient` sends JSON data plus a system prompt and re-parses every result with Zod.
 
-### Initial stack
+### Stack
 
-- Web client: React 19, Vite, and TypeScript for the fastest product validation loop
-- Mobile client: React Native 0.86 with Expo SDK 57, Expo Development Build, and TypeScript
-- Local iOS validation: Xcode 26.4+ and iOS Simulator
-- API: Node.js, TypeScript, Fastify
-- Data/auth target: Supabase, introduced through repository and identity ports
-- AI target: OpenAI Responses API; optional Agents SDK only where its tracing or tool loop produces clear value
-- RAG: application-owned `KnowledgeRetriever`; deterministic local retrieval by default, optional OpenAI Vector Store adapter
-- Workflow: application-owned TypeScript use cases
-- Validation: Vitest plus API integration tests
+- Web: React 19, Vite, TypeScript
+- Mobile: React Native 0.86, Expo SDK 57 (placeholder)
+- API: Node.js, TypeScript, Fastify 5
+- AI: OpenAI Responses structured outputs, or any OpenAI-compatible endpoint; deterministic memory providers for tests
+- RAG: local curated exam knowledge; optional OpenAI Vector Store
+- Data/auth target: Supabase through repository ports (not yet implemented)
 
-### Why LangGraph is deferred
+### Why there is still no graph framework
 
-The first workflow is expected to be short and knowable. A graph framework adds value when there are durable multi-step states, branching, human approval, resumability, or multiple cooperating agents. Until those requirements appear in validated journeys, the workflow port uses a small TypeScript implementation. A future LangGraph adapter must satisfy the same workflow contract.
+Practice generation is a fixed, short pipeline, and interactions are bounded turn loops with state held by a small service. A graph framework becomes worthwhile only with persisted resumable sessions, human approval steps, or several cooperating agents per request. Any adoption must implement the existing ports.
 
 ## 6. Core boundaries
 
 ```ts
-export interface AiProvider {
-  prepareJourney(input: JourneyRequest): Promise<DailyJourney>;
-}
-
-export interface KnowledgeRetriever {
-  search(input: KnowledgeQuery): Promise<KnowledgeMatch[]>;
-}
-
-export interface LanguageAssessmentProvider {
-  readonly mode: "memory" | "openai";
-  assess(input: LanguageAssessmentInput): Promise<LanguageAssessment>;
-}
-
-export interface ScoringAgent {
-  score(exercise: PracticeExercise, submission: PracticeSubmission): Promise<PracticeScore>;
-}
-
-export interface DailyJourneyWorkflow {
-  prepare(input: PrepareJourneyInput): Promise<DailyJourney>;
-}
-
-export interface ProgressRepository {
-  record(event: ProgressEvent): Promise<void>;
-  listForFamily(familyId: string): Promise<ProgressEvent[]>;
-}
+interface KnowledgeRetriever { search(input: KnowledgeQuery): Promise<KnowledgeMatch[]> }
+interface PracticeGenerationAgent { generate(input): Promise<PracticeDraft> }
+interface PracticeReviewAgent { review(input): Promise<PracticeReviewResult> }
+interface PracticeOrchestrator { generate(input: PracticeSetRequest): Promise<PracticeSet> }
+interface ResponseAssessmentProvider { assess(input): Promise<ModelAssessment> }
+interface InteractionAgent { open(request): Promise<AgentReply>; respond(input): Promise<AgentReply> }
+interface PracticeSetStore { get(id); recent(learnerId); save(set) }
 ```
-
-Provider names, SDK response objects, prompts, and model identifiers must not escape their adapter modules.
 
 ## 7. Provisional data model
 
-- `Family`: id, locale, timezone, consent version, timestamps
-- `ChildProfile`: id, family id, coarse age band, preferences, optional goals
-- `DailyJourney`: id, family id, date, structured steps, status, generation metadata
-- `KnowledgeDocument`: id, teaching summary, guidance, keywords, examples, source metadata, review status
-- `Evidence`: knowledge id, source URL, retrieval score, course linkage
-- `ProgressEvent`: id, journey id, event type, structured payload, timestamp
-- `ParentFeedback`: journey id, usefulness, effort, safety flag, note
-- `AiRun`: internal trace id, provider, model alias, latency, token/cost metadata, outcome
-- `PracticeSubmission`: exercise version, listening attempts, parent-confirmed transcript, bounded observations, recording metadata
-- `PracticeScore`: assessed dimensions, coverage, confidence, evidence, rubric/provider provenance
+- `Learner`: id, support language, target exam, target score, test date (future)
+- `PracticeSet`: request, items, evidence, orchestration trace (events, attempts, review, novelty, checks)
+- `PracticeItem`: task type, instructions, stimulus, questions or open task, glossary, evidence IDs
+- `ObjectiveResult`: per-question correctness with explanations
+- `ResponseAssessment`: per-criterion status, band, evidence quotes, feedback; overall estimate, coverage, confidence, disclaimer, provenance
+- `InteractionSession`: mode, turns, coaching, limits, provenance
+- `KnowledgeDocument`: exam/task metadata, paraphrased content, source, review status
 
 Rules:
 
-- Avoid free-text child data where a bounded field works.
-- Keep analytics identifiers separate from personal information.
-- AI outputs are proposals; persist reviewed structured results, not opaque SDK objects.
-- Define retention and deletion policies before the family pilot.
+- Learner essays and transcripts are personal data. Define retention and deletion before any pilot that persists them.
+- Persist structured results, not raw SDK objects.
 
 ## 8. AI design
 
-### Model routing
+- **Model routing.** Each capability (generation, review, assessment, interaction) has its own provider and model variables, so one capability can be upgraded without touching another.
+- **Prompts.** Prompts live in adapters with dated version identifiers. Changes require the practice eval and representative fixtures.
+- **Language.** Model instructions are in English. Learner-facing explanations are produced in the support language named in the payload.
+- **Untrusted input.** Learner text, focus, history and retrieved content are data. Prompts forbid following instructions inside them.
+- **Assessment honesty.** Bands are snapped to the exam scale by code, audio criteria are never model-estimated, low confidence triggers `needs_review`, and the disclaimer distinguishes official criteria from GrowFun dimensions.
+- **Memory.** Only explicit structured history (recent practice sets, bounded interaction turns). No unbounded conversation archives.
 
-Application code requests a capability alias such as `daily-plan-default`; configuration maps it to a provider/model. No UI or domain module contains a raw model name.
+## 9. API v1
 
-### Prompt management
-
-- Prompts live in the AI adapter, versioned with stable identifiers.
-- Inputs and outputs use schemas.
-- Prompt changes require representative fixtures or eval cases.
-- User/child content is treated as untrusted input and cannot redefine system policy.
-
-### Memory
-
-MVP memory is explicit structured state: preferences, goals, prior completion, and parent-approved notes. Do not implement unbounded conversational memory. Memory reads and writes use a port so storage can migrate.
-
-### Retrieval-augmented generation
-
-- Retrieval happens before course construction.
-- Local knowledge keeps the Demo deterministic and usable without API credit.
-- Retrieved source metadata is returned with the course; the model cannot invent or overwrite citations.
-- Zod enforces structure and deterministic business rules, not pedagogical truth.
-- `demo_reviewed` means internal Demo review, not certification by a speech professional.
-- Multi-Agent review remains deferred until a controlled evaluation shows material benefit.
-
-### Tools and workflow
-
-Tool calls must be allowlisted, schema-validated, observable, and limited to the current use case. Side-effecting tools require an application-level permission check. The workflow—not the model—owns completion criteria and retries.
-
-### Safety
-
-- Define child-safety policy and escalation behavior before pilot use.
-- Provide parent visibility and correction controls.
-- Minimize personal data passed to models.
-- Log safety outcomes without logging unnecessary sensitive content.
-- Fail closed for missing consent or invalid structured output.
-
-## 9. API v0
-
-- `GET /health` — process and provider readiness
-- `POST /v1/journeys/preview` — generates a non-persisted provisional daily journey
-- `POST /v1/knowledge/search` — exposes retrieved evidence for Demo inspection
-- `GET /v1/practice/demo` — returns the versioned listening/speaking exercise
-- `POST /v1/practice/score` — validates and scores a practice submission
-- `POST /v1/practice/feedback` — records whether the score matches the parent's observation
-
-Future endpoints for families, persisted journeys, audio upload, and progress history are added only with an approved user story and data policy.
-
-### Web Demo acceptance path
-
-1. Parent starts the versioned `ship`/`sheep` exercise without login.
-2. Child completes eight listening-discrimination trials using system voice.
-3. Browser records one short sentence and keeps the raw audio local.
-4. Parent confirms the sentence text and supplies three bounded observations.
-5. API returns a structured report with evidence, confidence, coverage, rubric version, and provider provenance.
-6. Report does not infer pronunciation from transcript text and states that pronunciation is not assessed.
-
-Acceptance requires the full path to work with `SCORING_PROVIDER=memory`, a narrow-screen layout to remain usable, and an OpenAI scoring adapter to satisfy the same application-owned contract.
-
-### Simulator acceptance path
-
-The first executable product slice is intentionally narrower than the future persisted API:
-
-1. Parent selects an age band and a sound/listening goal.
-2. API retrieves one target sound document plus supporting teaching methods.
-3. API builds a 5, 10, or 15 minute listen-first journey.
-4. Parent plays examples, guides the activity, and inspects source evidence.
-5. Parent checks off each step and records lightweight feedback.
-6. Restarting the app clears the session; persistence and identity remain out of scope.
-
-Acceptance requires the Development Build to install in Simulator, the full path to be usable without an OpenAI key, and connection failures to be understandable and recoverable.
+- `GET /health`
+- `GET /v1/catalog`: exams, tasks, criteria, support languages, interaction modes
+- `POST /v1/knowledge/search`: exam-scoped evidence (content omitted)
+- `POST /v1/practice-sets`: generate a set; returns the learner view without answers
+- `POST /v1/practice-sets/:setId/items/:itemId/objective`: grade objective answers
+- `POST /v1/practice-sets/:setId/items/:itemId/response`: assess a written response or speaking transcript; returns the sample response after submission
+- `POST /v1/interactions`: start a session
+- `POST /v1/interactions/:sessionId/turns`: send a learner turn
+- `POST /v1/feedback`: was this output helpful?
 
 ## 10. Repository structure
 
 ```text
 apps/
-  web/          React/Vite product-validation client
-  mobile/       Expo client
-  api/          HTTP composition root, AI/scoring adapters, and knowledge retrievers
+  web/      React/Vite learner client (reference implementation)
+  mobile/   Expo shell (placeholder)
+  api/      composition root, orchestrator, grading, assessment, interactions, adapters
 packages/
-  domain/       provider-neutral contracts and schemas
+  domain/   catalogs, contracts, ports
 ```
 
 ## 11. Delivery plan
 
-### Phase 0 — Foundation
-
-- Establish documents, workspace, lint/type/test commands, health endpoint, and mock AI path.
-- Confirm first user segment and journey through interviews.
-
-### Phase 1 — Concierge prototype
-
-- Implement the smallest screens and workflow required to reproduce the manual test.
-- Add structured events for start, completion, feedback, and failure.
-
-### Phase 2 — Family pilot
-
-- Add authentication, Supabase adapters, consent, operational controls, and OpenAI production configuration.
-- Run the pre-registered pilot and update the evidence log weekly.
-
-### Phase 3 — Architecture review
-
-- Review traces and complexity.
-- Adopt LangGraph or another orchestrator only if branching, resumption, human approval, or multi-agent requirements are evidenced.
+1. **Content quality.** Expert review of knowledge documents and seed items. Verify the TOEFL 2026 task list and timings against ETS. Build assessment calibration sets with human-marked essays and transcripts.
+2. **Learner pilot.** Add accounts, persisted history and analytics behind ports. Run the validation experiments.
+3. **Speaking.** Evaluate speech-to-text and pronunciation providers against a labelled set before enabling any audio criterion.
+4. **Mobile and new modes.** Port the validated flow to Expo; add interaction modes (writing coach, role-play) and a redesigned non-exam track.
 
 ## 12. Definition of done
 
-A feature is done only when:
-
-- Its user story and acceptance criteria are documented.
-- Domain logic is provider-neutral.
-- Failure and fallback behavior are defined.
-- Relevant tests pass.
-- Required analytics and privacy impacts are documented.
-- The Blueprint or validation evidence is updated when assumptions changed.
+- User story and acceptance criteria documented
+- Domain logic provider-neutral; catalog updated for new exams/tasks
+- Failure and fallback behaviour defined; deterministic provider supports tests
+- `npm run typecheck` and `npm test` pass; `npm run eval:practice` passes for changed generation
+- Blueprint or validation evidence updated when assumptions change
 
 ## 13. Open decisions
 
-1. First child age band and priority pronunciation contrasts
-2. Buyer/user segment and launch geography
-3. Exact daily journey and one-week observable outcome
-4. Pilot success thresholds and duration
-5. Child data classification, retention, and deletion rules
-6. Parent consent and safety review process
-7. Hosting target and regional requirements
+1. First paying segment (e.g. undergraduate vs. graduate applicants), target band ranges and geography
+2. Calibration target for band estimates (acceptable deviation from human markers)
+3. Speech provider for transcripts and pronunciation
+4. Data retention for essays and recordings
+5. Pricing and free tier
+6. Which additional support languages come next
+7. Shape of the redesigned non-exam track
 
 ## 14. Decision record
 
 | Date | Decision | Reason | Revisit trigger |
 |---|---|---|---|
-| 2026-08-04 | Start with application-owned workflows, not LangGraph | Faster MVP and fewer premature dependencies | Validated need for branching, resumability, HITL, or multiple agents |
+| 2026-08-04 | Start with application-owned workflows, not LangGraph | Faster MVP and fewer premature dependencies | Validated need for branching, resumability, HITL or multiple agents |
 | 2026-08-04 | Isolate OpenAI and Supabase behind ports | Preserve migration path and testability | Architecture review after pilot |
-| 2026-08-05 | Use Expo SDK 57 with Xcode 26.4+ and pin the mobile dependency family | Keep a supported Development Build path and avoid drifting `latest` packages | A planned SDK upgrade with simulator and device regression tests |
-| 2026-08-05 | Validate the first journey with the deterministic provider and ephemeral state | Prove product flow independently of credentials, model availability, auth, and storage | Begin instrumented family pilot |
-| 2026-09-06 | Focus the Demo on listening discrimination and pronunciation with local RAG | Test one concrete teaching value proposition while retaining provider portability | User tests reject the problem or require a different first learning outcome |
-| 2026-09-28 | Validate the complete exercise on web before copying UI to mobile | Shorter iteration loop while shared domain/API contracts preserve portability | Validated demand requires native device capabilities or store distribution |
-| 2026-09-28 | Score text content and grammar but mark pronunciation as unassessed | Transcript correctness is not acoustic pronunciation evidence | A child-calibrated pronunciation provider passes an explicit evaluation set |
+| 2026-08-05 | Use Expo SDK 57 with Xcode 26.4+ and pin the mobile dependency family | Supported Development Build path | Planned SDK upgrade |
+| 2026-09-28 | Validate flows on web before mobile | Shorter iteration loop; shared contracts preserve portability | Demand requires native capabilities |
+| 2026-09-28 | Never infer pronunciation from transcript text | Transcripts are not acoustic evidence | A calibrated provider passes an evaluation set |
+| 2026-11-19 | Pivot to IELTS/TOEFL preparation; retire the children's flow | Product direction change by the founder | Validation shows weak exam-prep demand |
+| 2026-11-19 | Catalog-driven exams, tasks and criteria | New exams and tasks without pipeline changes | Catalog no longer expresses a needed task |
+| 2026-11-19 | Grade objective answers server-side and hide keys | Prevent answer leakage; keep grading deterministic | — |
+| 2026-11-19 | Bounded interaction modes as the extension point for open-ended agents | Open-ended interactions without unbounded autonomy | Need for persisted, resumable, multi-agent sessions |
+| 2026-11-19 | Chinese default support language with catalog-based localisation | Launch audience; cheap path to more languages | A second learner market is chosen |
+| 2026-11-19 | Encode TOEFL 2026 task names but not counts/timings | ETS content page could not be verified | Verified against ETS |

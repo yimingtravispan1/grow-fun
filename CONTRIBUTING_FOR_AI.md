@@ -4,7 +4,7 @@ This file is the operating contract for Codex and human contributors.
 
 ## 1. Before changing code
 
-1. Read `PROJECT_BLUEPRINT.md` and the relevant package README.
+1. Read `PROJECT_BLUEPRINT.md` and `PRACTICE_WORKFLOW.md`.
 2. Check `FOUNDER_VALIDATION.md` when a change depends on a user or business assumption.
 3. State the user story and acceptance criteria in the issue, task, or change description.
 4. Do not turn an open product decision into code without recording the assumption.
@@ -23,7 +23,7 @@ This file is the operating contract for Codex and human contributors.
 - Do not add a framework for a hypothetical future requirement.
 - Keep model names, prompts, provider credentials, and endpoints in configuration/adapters.
 - Validate data at trust boundaries.
-- Never commit secrets, real family data, or raw child conversations.
+- Never commit secrets, real learner data, learner essays, or raw speaking transcripts.
 - Preserve safe behavior when AI or network services fail.
 - Add dependencies only when the standard library or existing dependency is insufficient.
 

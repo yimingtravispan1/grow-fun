@@ -1,27 +1,39 @@
-import type { AiProvider, KnowledgeRetriever, LessonOrchestrator, PracticeExerciseGenerator, ScoringAgent } from "@growfun/domain";
+import type { KnowledgeRetriever, PracticeOrchestrator } from "@growfun/domain";
 import {
-  journeyRequestSchema,
+  criterionCatalog,
+  examDefinitions,
+  interactionModeCatalog,
+  interactionStartSchema,
   knowledgeQuerySchema,
-  lessonGenerationRequestSchema,
-  practiceFeedbackSchema,
-  practiceGenerationRequestSchema,
-  practiceSubmissionSchema,
+  learnerFeedbackSchema,
+  learnerTurnSchema,
+  objectiveSubmissionSchema,
+  openResponseSubmissionSchema,
+  practiceSetRequestSchema,
+  supportLanguageCatalog,
+  taskCatalog,
+  toLearnerView,
 } from "@growfun/domain";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
-import { demoExercise } from "./practice/demo-exercise.js";
-import { InMemoryExerciseStore } from "./practice/in-memory-exercise-store.js";
+import type { AssessmentService } from "./assessment/assessment-service.js";
+import { gradeObjective } from "./assessment/objective-grader.js";
+import { InteractionError, type InteractionService } from "./interaction/interaction-service.js";
+import type { PracticeSetStore } from "./practice/practice-store.js";
 
-export function buildApp(
-  aiProvider: AiProvider,
-  knowledgeRetriever?: KnowledgeRetriever,
-  scoringAgent?: ScoringAgent,
-  exerciseGenerator?: PracticeExerciseGenerator,
-  lessonOrchestrator?: LessonOrchestrator,
-) {
-  const app = Fastify({ logger: true });
-  const exerciseStore = new InMemoryExerciseStore();
-  exerciseStore.save(demoExercise);
+export type AppDependencies = {
+  retriever: KnowledgeRetriever;
+  orchestrator: PracticeOrchestrator;
+  store: PracticeSetStore;
+  assessment: AssessmentService;
+  interactions: InteractionService;
+  logger?: boolean;
+};
+
+type ItemParams = { setId: string; itemId: string };
+
+export function buildApp(deps: AppDependencies) {
+  const app = Fastify({ logger: deps.logger ?? true });
   app.register(cors, {
     origin: (origin, callback) => {
       const allowed = !origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
@@ -31,96 +43,92 @@ export function buildApp(
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  app.post("/v1/journeys/preview", async (request, reply) => {
-    const parsed = journeyRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
-    }
+  app.get("/v1/catalog", async () => ({
+    exams: examDefinitions,
+    tasks: taskCatalog,
+    criteria: criterionCatalog,
+    supportLanguages: supportLanguageCatalog,
+    interactionModes: interactionModeCatalog,
+  }));
 
-    const journey = await aiProvider.prepareJourney(parsed.data);
-    return reply.send(journey);
+  app.post("/v1/knowledge/search", async (request, reply) => {
+    const parsed = knowledgeQuerySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    const matches = await deps.retriever.search(parsed.data);
+    return reply.send({ matches: matches.map(({ content: _content, keywords: _keywords, ...match }) => match) });
   });
 
-  if (knowledgeRetriever) {
-    app.post("/v1/knowledge/search", async (request, reply) => {
-      const parsed = knowledgeQuerySchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
-      }
-
-      const matches = await knowledgeRetriever.search(parsed.data);
-      return reply.send({
-        matches: matches.map(({ content: _content, keywords: _keywords, examples: _examples, ...match }) => match),
-      });
-    });
-  }
-
-  if (lessonOrchestrator) {
-    app.post("/v1/lessons/generate", async (request, reply) => {
-      const parsed = lessonGenerationRequestSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
-      }
-
-      try {
-        return reply.send(await lessonOrchestrator.generate(parsed.data));
-      } catch (error) {
-        request.log.warn({ error }, "Agentic lesson workflow could not be completed");
-        return reply.code(422).send({ error: "lesson_generation_failed" });
-      }
-    });
-  }
-
-  if (scoringAgent) {
-    app.get("/v1/practice/demo", async () => demoExercise);
-
-    if (exerciseGenerator) {
-      app.post("/v1/practice/generate", async (request, reply) => {
-        const parsed = practiceGenerationRequestSchema.safeParse(request.body);
-        if (!parsed.success) {
-          return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
-        }
-
-        try {
-          const exercise = await exerciseGenerator.generate(parsed.data);
-          exerciseStore.save(exercise);
-          return reply.send(exercise);
-        } catch (error) {
-          request.log.warn({ error }, "Practice exercise could not be generated");
-          return reply.code(422).send({ error: "practice_generation_failed" });
-        }
-      });
+  app.post("/v1/practice-sets", async (request, reply) => {
+    const parsed = practiceSetRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      return reply.send(toLearnerView(await deps.orchestrator.generate(parsed.data)));
+    } catch (error) {
+      request.log.warn({ error }, "Practice set workflow could not be completed");
+      return reply.code(422).send({ error: "practice_generation_failed", reason: error instanceof Error ? error.message : "unknown" });
     }
+  });
 
-    app.post("/v1/practice/score", async (request, reply) => {
-      const parsed = practiceSubmissionSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
-      }
-      const exercise = exerciseStore.get(parsed.data.exerciseId);
-      if (!exercise) {
-        return reply.code(404).send({ error: "exercise_not_found_or_expired" });
-      }
-      if (parsed.data.exerciseVersion !== exercise.version) {
-        return reply.code(409).send({ error: "exercise_version_mismatch" });
-      }
+  app.post<{ Params: ItemParams }>("/v1/practice-sets/:setId/items/:itemId/objective", async (request, reply) => {
+    const set = deps.store.get(request.params.setId);
+    const item = set?.items.find(({ id }) => id === request.params.itemId);
+    if (!set || !item) return reply.code(404).send({ error: "item_not_found" });
+    if (taskCatalog[item.taskType].responseMode !== "objective") return reply.code(409).send({ error: "not_an_objective_item" });
+    const parsed = objectiveSubmissionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      return reply.send(gradeObjective(set.id, item, parsed.data));
+    } catch {
+      return reply.code(400).send({ error: "invalid_submission" });
+    }
+  });
 
-      try {
-        return reply.send(await scoringAgent.score(exercise, parsed.data));
-      } catch (error) {
-        request.log.warn({ error }, "Practice submission could not be scored");
-        return reply.code(400).send({ error: "invalid_practice_submission" });
-      }
-    });
+  app.post<{ Params: ItemParams }>("/v1/practice-sets/:setId/items/:itemId/response", async (request, reply) => {
+    const set = deps.store.get(request.params.setId);
+    const item = set?.items.find(({ id }) => id === request.params.itemId);
+    if (!set || !item) return reply.code(404).send({ error: "item_not_found" });
+    if (taskCatalog[item.taskType].responseMode === "objective") return reply.code(409).send({ error: "not_an_open_item" });
+    const parsed = openResponseSubmissionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      const assessment = await deps.assessment.assess(set, item, parsed.data);
+      return reply.send({ assessment, sampleResponse: item.openTask?.sampleResponse ?? null });
+    } catch (error) {
+      request.log.warn({ error }, "Response could not be assessed");
+      return reply.code(422).send({ error: "assessment_failed" });
+    }
+  });
 
-    app.post("/v1/practice/feedback", async (request, reply) => {
-      const parsed = practiceFeedbackSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+  app.post("/v1/interactions", async (request, reply) => {
+    const parsed = interactionStartSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      return reply.send(await deps.interactions.start(parsed.data));
+    } catch (error) {
+      request.log.warn({ error }, "Interaction could not be started");
+      return reply.code(422).send({ error: "interaction_failed" });
+    }
+  });
+
+  app.post<{ Params: { sessionId: string } }>("/v1/interactions/:sessionId/turns", async (request, reply) => {
+    const parsed = learnerTurnSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      return reply.send(await deps.interactions.turn(request.params.sessionId, parsed.data));
+    } catch (error) {
+      if (error instanceof InteractionError) {
+        return reply.code(error.code === "session_not_found" ? 404 : 409).send({ error: error.code });
       }
-      return reply.code(202).send({ accepted: true });
-    });
-  }
+      request.log.warn({ error }, "Interaction turn failed");
+      return reply.code(422).send({ error: "interaction_failed" });
+    }
+  });
+
+  app.post("/v1/feedback", async (request, reply) => {
+    const parsed = learnerFeedbackSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    return reply.code(202).send({ accepted: true });
+  });
 
   return app;
 }

@@ -1,97 +1,75 @@
 # Founder Validation Document
 
-Status: Draft v0.1  
-Owner: Founder  
-Last updated: 2026-08-04
+Status: Draft v0.2
+Owner: Founder
+Last updated: 2026-11-19
 
 This document tracks evidence, not opinions. An assumption is not validated until an observable result and decision are recorded.
 
 ## 1. Working thesis
 
-GrowFun currently tests whether parents value a short, repeatable way to guide a child's English sound-discrimination and pronunciation practice. AI may personalize the experience, but the product value must remain understandable without mentioning a model or framework.
+Chinese-speaking IELTS and TOEFL candidates will practise regularly with a tool that generates realistic task-format items and gives criterion-level feedback in Chinese, because human feedback on writing and speaking is slow and expensive. Open-ended agent interactions (mock examiner, language helper) increase practice frequency.
 
-Pronunciation and listening are now the first product hypothesis, but the detailed age range, buyer, effective activity progression, and willingness to pay are not yet confirmed. They remain validation questions rather than assumed facts.
+Everything in this thesis is unvalidated. The previous children's pronunciation hypothesis (v0.1) was retired on 2026-11-19 without pilot evidence. Its assumption register is archived in git history.
 
 ## 2. North-star validation question
 
-Will parents voluntarily complete a useful 10–15 minute GrowFun session with their child on multiple days per week?
+Will exam candidates voluntarily complete writing or speaking practice with GrowFun feedback several times per week, and do they find the band estimates credible enough to act on?
 
-## 3. Initial target and time box
-
-- MVP build window: 6–8 weeks
-- Pilot: 20–30 families
-- Pilot duration: define before recruitment; provisional target is 4 weeks
-- Primary behavior: repeated voluntary completion, not downloads or registrations
-
-## 4. Assumption register
+## 3. Assumption register
 
 | ID | Assumption | Risk | Evidence required | Status |
 |---|---|---:|---|---|
-| A1 | A specific group of parents has a recurring child-learning problem | Critical | 10+ interviews with repeated, recent examples | Unvalidated |
-| A2 | A 10–15 minute guided session fits family routines | Critical | At least 60% of pilot families complete 3 sessions in one week | Unvalidated |
-| A3 | Personalization improves the experience enough to matter | High | Controlled comparison or interview evidence tied to retention | Unvalidated |
-| A4 | Parents trust the product's recommendations and controls | Critical | No unresolved safety concern in pilot; explicit trust feedback | Unvalidated |
-| A5 | The child experiences the session as engaging rather than extra homework | High | Parent observation plus child-appropriate feedback | Unvalidated |
-| A6 | Parents will pay or create another meaningful commitment | High | Price test, deposit, waitlist conversion, or renewal behavior | Unvalidated |
+| B1 | A specific candidate segment struggles to get timely writing/speaking feedback | Critical | 10+ interviews with recent, concrete examples and current workarounds | Unvalidated |
+| B2 | Criterion-level feedback in Chinese is more useful than English-only feedback | High | Interview and A/B preference evidence | Unvalidated |
+| B3 | GrowFun band estimates are close enough to human markers to be trusted | Critical | Calibration set: estimates within a pre-registered tolerance of certified markers | Unvalidated |
+| B4 | Learners revise and resubmit after feedback | High | ≥40% of assessed responses followed by a revision in pilot | Unvalidated |
+| B5 | Mock speaking interactions increase weekly practice | Medium | Pilot comparison of practice days with/without interaction use | Unvalidated |
+| B6 | Candidates will pay before their test date | High | Price test, deposit or pre-order conversion | Unvalidated |
 
-## 5. Questions that must be answered before feature expansion
+## 4. Experiment sequence
 
-1. Who is the first narrow user: child age, parent profile, language, geography, and learning context?
-2. What happened recently that made the parent seek a solution?
-3. What does the family do today, and why is it inadequate?
-4. What is the single daily job GrowFun performs?
-5. What outcome can a parent notice within one week?
-6. What child data is truly necessary, and what must never be collected?
-7. Who pays, how much, and what alternative receives that budget today?
+### E1: Candidate interviews
 
-## 6. MVP experiment sequence
+- 12–15 candidates within 3 months of a test date.
+- Ask about recent preparation behaviour, feedback sources and spending.
+- **Pass condition:** at least 8 describe the same feedback gap and an active, costly workaround.
 
-### E1 — Problem interviews
+### E2: Calibration study
 
-- Recruit 12–15 parents matching one narrow hypothesis.
-- Ask for concrete past behavior; do not pitch features first.
-- Pass condition: at least 8 describe the same recurring problem and an active workaround.
-- Decision: narrow the segment, change the problem, or proceed to concierge testing.
+- Collect 50+ essays and speaking transcripts with scores from certified markers. Obtain consent and anonymise.
+- Pre-register the tolerance (e.g. within ±0.5 IELTS band on 70% of responses) before running the assessor.
+- **Pass condition:** meets the tolerance with both the chosen production model and its fallback.
 
-### E2 — Concierge daily journey
+### E3: Instrumented pilot
 
-- Deliver the proposed 10–15 minute experience manually to 5 families for 5–7 days.
-- Measure starts, completions, parent effort, child response, and next-day return.
-- Pass condition: at least 3 families complete on 3 separate days without repeated reminders.
+- 20–30 candidates for 3–4 weeks.
+- Measure active practice days, responses assessed, revisions, interaction sessions, "helpful" feedback rate and drop-off reasons.
+- Finalise thresholds before recruitment.
 
-### E3 — Instrumented MVP pilot
+### E4: Commitment test
 
-- Recruit 20–30 families.
-- Measure activation, completed sessions per family, week-one retention, parent effort, safety incidents, and qualitative value.
-- Provisional success threshold: 60% activate, 40% complete 3 sessions in week one, and no unresolved high-severity safety issue.
-- Thresholds must be finalized before the pilot to prevent post-hoc interpretation.
+- Present a clearly stated price before exposure. Segment by exam and target band.
 
-### E4 — Commitment test
+## 5. Measurement dictionary
 
-- Test a clearly stated price or equivalent commitment.
-- Pass condition must be set before exposure and segmented by user type.
+- **Active learner:** completes at least one assessed response or a full objective item in a week.
+- **Revision:** a resubmission of the same item after receiving an assessment.
+- **Credible estimate:** learner reports the band as "about right" and the calibration study supports it.
 
-## 7. Measurement dictionary
-
-- **Activated family:** completes onboarding and one full daily session.
-- **Completed session:** reaches the defined outcome event, not merely opening the app.
-- **Week-one retained:** completes a session on a later day within days 4–7.
-- **Parent effort:** self-reported minutes plus observable steps required outside the session.
-- **Safety incident:** output or workflow that violates the product's child-safety policy or parent expectations.
-
-## 8. Evidence log
+## 6. Evidence log
 
 | Date | Experiment | Observation | Confidence | Decision | Owner |
 |---|---|---|---|---|---|
-| — | — | No research evidence has been imported yet | Low | Begin E1 | Founder |
+| 2026-11-19 | — | Product direction changed to IELTS/TOEFL; no evidence collected yet | Low | Begin E1 and E2 | Founder |
 
-## 9. Stop and pivot conditions
+## 7. Stop and pivot conditions
 
-- Interviews do not converge on a recurring problem after two well-defined segments.
-- Families require persistent reminders or the daily journey regularly exceeds 15 minutes.
-- Personalization adds complexity without measurable behavioral or qualitative value.
-- The product cannot meet defined child-safety and parent-control requirements.
+- Interviews do not converge on a feedback gap after two well-defined segments.
+- Calibration cannot reach the pre-registered tolerance.
+- Learners do not revise after feedback, or rate it unhelpful.
 
-## 10. Change log
+## 8. Change log
 
-- v0.1 — Established validation questions, experiments, provisional metrics, and explicit unknowns.
+- v0.1: Children's pronunciation hypotheses and experiments.
+- v0.2: Replaced with IELTS/TOEFL exam-prep hypotheses, calibration study and pilot plan.
