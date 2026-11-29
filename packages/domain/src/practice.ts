@@ -208,6 +208,12 @@ export const workflowEventSchema = z.object({
 export const practiceSetSchema = practiceDraftBaseSchema.omit({ riskFlags: true }).extend({
   id: z.string().min(1),
   version: z.string().min(1),
+  /** generated = original GrowFun content; official = loaded unchanged from a licensed local question bank. */
+  origin: z.enum(["generated", "official"]).default("generated"),
+  officialSource: z
+    .object({ title: z.string().min(1), file: z.string().min(1), questionPdfPage: z.number().int().positive(), answerPdfPage: z.number().int().positive() })
+    .nullable()
+    .default(null),
   request: z.object({
     learnerId: z.string(),
     exam: examIdSchema,

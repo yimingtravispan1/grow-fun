@@ -8,12 +8,14 @@
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace @growfun/api",
-    "dev:api:memory": "RAG_PROVIDER=memory GENERATION_PROVIDER=memory REVIEW_PROVIDER=memory ASSESSMENT_PROVIDER=memory INTERACTION_PROVIDER=memory npm run dev --workspace @growfun/api",
-    "start:api:memory": "RAG_PROVIDER=memory GENERATION_PROVIDER=memory REVIEW_PROVIDER=memory ASSESSMENT_PROVIDER=memory INTERACTION_PROVIDER=memory npm run start --workspace @growfun/api",
+    "dev:api:memory": "RAG_PROVIDER=memory GENERATION_PROVIDER=memory REVIEW_PROVIDER=memory ASSESSMENT_PROVIDER=memory INTERACTION_PROVIDER=memory PLANNING_PROVIDER=memory npm run dev --workspace @growfun/api",
+    "start:api": "npm run start --workspace @growfun/api",
+    "start:api:memory": "RAG_PROVIDER=memory GENERATION_PROVIDER=memory REVIEW_PROVIDER=memory ASSESSMENT_PROVIDER=memory INTERACTION_PROVIDER=memory PLANNING_PROVIDER=memory npm run start --workspace @growfun/api",
     "dev:web": "npm run dev --workspace @growfun/web",
     "build:web": "npm run build --workspace @growfun/web",
     "eval:practice:memory": "RAG_PROVIDER=memory GENERATION_PROVIDER=memory REVIEW_PROVIDER=memory npm run eval:practice --workspace @growfun/api",
-    "dev:mobile": "npm run start --workspace @growfun/mobile",
+    "rag:embed": "node --env-file-if-exists=.env scripts/embed-og.mjs",
+    "rag:eval": "node --env-file-if-exists=.env --import tsx scripts/eval-og-rag.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },

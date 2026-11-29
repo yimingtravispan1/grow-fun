@@ -1,63 +1,76 @@
 # GrowFun
 
-GrowFun is an early-stage AI practice product for **IELTS and TOEFL iBT** candidates. Chinese is the default explanation language; the platform is built so more learner languages and more open-ended English-learning agent interactions can be added without touching the exam pipeline.
+GrowFun 是面向**雅思 / 托福**考生的 AI 助教，目标是做成老师的“数字分身”。主界面是一个对话框：学生说想练什么，助教参考老师的建议、官方指南和学生自己的练习记录来安排练习；开始做题后，界面切换为考试形式的作答页，对话框变成浮动面板，随时可以继续问。
 
-The previous parent/child pronunciation flow has been removed. A non-exam learning flow will be redesigned separately.
+需求分析、目标架构与 Agent 编排方案见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-## What works today
+## 现在能做什么
 
-- **Exam practice sets.** The learner picks IELTS or TOEFL, up to four task types, a focus, a target score, the time available and a listening accent. GrowFun generates original items in each task's real format:
-  - IELTS: reading, listening, Writing Task 1 and 2, Speaking Parts 1–3
-  - TOEFL (2026 format): 12 task types, from Complete the Words to Take an Interview
-- **Server-side grading.** Answer keys never reach the browser. Choice, short-answer and Build-a-Sentence questions are graded by program code.
-- **Criterion-based feedback for writing and speaking.** Each criterion gets an estimated band, quotes from the learner's own text as evidence, improvements and corrections, in the learner's support language. Pronunciation and delivery are reported as `not_assessed` until a calibrated speech provider exists. TOEFL Listen and Repeat is scored deterministically by word alignment.
-- **Open-ended interactions.** A bounded, multi-turn session framework with two modes:
-  - a mock speaking examiner (IELTS Part 1/3, TOEFL interview)
-  - a language helper that explains English in the learner's own language
-- **Support languages.** `zh-CN` (default) and `en`. A new language means one catalog entry in the domain package plus a message catalog in the API and in the web client.
+- **助教对话 → 练习计划**：托福阅读的规划 Agent 通过工具调用检索 ETS 官方指南，读取学生上下文，给出可调整的计划；确认后可以生成原创练习，或做一组本地 ETS 官方填词。
+- **专项练习**：雅思 7 种、托福 2026 12 种题型，按真实格式出题。客观题由服务端程序判分，答案不会下发到浏览器。写作和口语按各评分维度估分，并引用学生原文作为证据。
+- **对练**：口语模拟考官和语言助手，都会参考学生的学习简报。
+- **学习记录**：客观题结果、写作 / 口语评估、完成的对练都会写入该学生的历史，下一次规划和对练会用到。
 
-## Repository map
+## 仓库结构
 
-- `packages/domain`: provider-neutral contracts. Exam/task/criterion catalog, practice items, assessments, interactions, support languages.
-- `apps/api`: Fastify API containing the orchestrator, validators, knowledge retrieval, assessment service and interaction service, plus adapters for memory, OpenAI and OpenAI-compatible open-source providers.
-- `apps/web`: React/Vite client and the reference implementation of the learner flow.
-- `apps/mobile`: Expo shell. It currently shows a placeholder while the mobile exam flow is designed.
-- `PROJECT_BLUEPRINT.md`: product and architecture source of truth.
-- `PRACTICE_WORKFLOW.md`: generation pipeline, grading, assessment and interaction details.
-- `FOUNDER_VALIDATION.md`: assumptions and experiments for the exam-prep direction.
-- `CONTRIBUTING_FOR_AI.md`: working rules for AI and human contributors.
+- `apps/web`：React/Vite 客户端（助教对话、练习界面、对练）
+- `apps/api`：Fastify API
+  - `planning/`：规划 Agent，以及计划转练习
+  - `practice/`：出题编排、官方题库
+  - `assessment/`：判分与评估
+  - `interaction/`：对练会话
+  - `learner/`：学习历史与学习者上下文
+  - `knowledge/`：备考资料、OG、组合检索
+  - `wiring.ts`：唯一的组装点
+- `packages/domain`：与模型供应商无关的题型目录、Zod 契约与接口
+- `scripts/`：OG 文本抽取、向量化、检索评测、规划真实模型验收
+- `docs/`：架构、蓝图、流程、OG 评测、验证假设、待办
+- `local-data/`（git 忽略）：版权材料与私有数据，见下文
 
-## Run the demo (no API key needed)
-
-1. Run `npm install` from the repository root.
-2. Run `npm run start:api:memory` in one terminal. This starts the API on port 3000.
-3. Run `npm run dev:web` in a second terminal.
-4. Open `http://127.0.0.1:5173`.
-
-Memory mode uses deterministic seed content: two variants per task type and a heuristic assessor. Because of the novelty gate, generating the same task types repeatedly will eventually fail with a duplicate-content error. Switch to a model provider for unlimited generation.
-
-## Using real models
-
-Each capability chooses its provider independently: `memory`, `openai` or `open_source`.
-
-| Capability | Provider variable | Model variable (falls back to `OPENAI_MODEL` / `OPEN_SOURCE_LLM_MODEL`) |
-|---|---|---|
-| Practice generation | `GENERATION_PROVIDER` | `OPENAI_GENERATION_MODEL` |
-| Practice review | `REVIEW_PROVIDER` (defaults to generation) | `OPENAI_REVIEW_MODEL` |
-| Writing/speaking assessment | `ASSESSMENT_PROVIDER` | `OPENAI_ASSESSMENT_MODEL` |
-| Interactions | `INTERACTION_PROVIDER` | `OPENAI_INTERACTION_MODEL` |
-
-`REVIEW_MODE` (`auto` | `always` | `never`) controls when the second review model runs. `RAG_PROVIDER=openai` with `OPENAI_VECTOR_STORE_ID` replaces the local knowledge base. See `.env.example`.
-
-Run the fixed evaluation across all 19 task types with the configured providers:
+## 本地运行（不需要 API key）
 
 ```bash
-npm run eval:practice --workspace @growfun/api
+npm install
+npm run start:api:memory
 ```
 
-## Checks
+在另一个终端运行：
+
+```bash
+npm run dev:web
+```
+
+然后打开 `http://127.0.0.1:5173`。memory 模式使用确定性的种子题和规则；规划显示为“规则演示”。
+
+## 接入真实模型
+
+按能力分别选择提供方，变量含义见 `.env.example`：
+
+| 能力 | 提供方变量 | 可选值 |
+|---|---|---|
+| 规划 Agent | `PLANNING_PROVIDER` | memory / openai / qwen |
+| 出题、审核 | `GENERATION_PROVIDER`、`REVIEW_PROVIDER` | memory / openai / open_source |
+| 写作、口语评估 | `ASSESSMENT_PROVIDER` | memory / openai / open_source |
+| 对练 | `INTERACTION_PROVIDER` | memory / openai / open_source |
+
+## local-data/
+
+```text
+local-data/
+  sources/        原始 PDF（OG、Practice Test）
+  rag/og-text/    抽取的 OG 单元、片段和向量（npm run rag:embed）
+  question-bank/  官方题组（答案键只留在服务端）
+  learners/       学习历史（每个学生一个 JSONL 文件）
+```
+
+可以用 `LOCAL_DATA_DIR` 改到其他位置。目录里的内容都不进入 Git。官方材料只在本机使用，接口只接受本机连接。
+
+## 检查
 
 ```bash
 npm run typecheck
 npm test
+npm run build:web
 ```
+
+贡献规则见 [CONTRIBUTING_FOR_AI.md](CONTRIBUTING_FOR_AI.md)。

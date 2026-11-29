@@ -19,6 +19,7 @@ export function PracticeSetView({ set, text, onReset }: Props) {
             {zh ? examDefinitions[set.request.exam].nameZh : examDefinitions[set.request.exam].name} · <span className="mono">{set.request.minutesAvailable}</span> {text.minutesShort}
           </span>
           <h1>{set.title}</h1>
+          {set.origin === "official" ? <span className="badge">{text.officialBadge}</span> : null}
           <p>{set.summary}</p>
         </div>
         <button className="secondary" onClick={onReset}>

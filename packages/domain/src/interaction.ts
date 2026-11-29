@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { examIdSchema, taskCatalog, taskTypeSchema } from "./exams.js";
 import { defaultSupportLanguage, supportLanguageSchema } from "./locale.js";
+import type { LearnerBrief } from "./learning-context.js";
 import { providerModeSchema, type ProviderMode } from "./practice.js";
 
 /**
@@ -104,6 +105,6 @@ export type AgentReply = z.infer<typeof agentReplySchema>;
 export interface InteractionAgent {
   readonly mode: ProviderMode;
   readonly modelVersion: string | null;
-  open(request: InteractionStart): Promise<AgentReply>;
-  respond(input: { session: InteractionSession; learnerText: string }): Promise<AgentReply>;
+  open(request: InteractionStart, learner?: LearnerBrief | null): Promise<AgentReply>;
+  respond(input: { session: InteractionSession; learnerText: string; learner?: LearnerBrief | null }): Promise<AgentReply>;
 }

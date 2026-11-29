@@ -1,4 +1,4 @@
-import type { InteractionAgent, InteractionSession, InteractionStart, LearnerTurn } from "@growfun/domain";
+import type { InteractionAgent, InteractionSession, InteractionStart, LearnerBrief, LearnerTurn } from "@growfun/domain";
 import { interactionModeCatalog, interactionSessionSchema } from "@growfun/domain";
 
 export class InteractionError extends Error {
@@ -11,7 +11,23 @@ export class InteractionError extends Error {
  * Owns session state and turn limits. The agent only proposes the next reply;
  * this service decides when a session is complete.
  */
-export function createInteractionService(agent: InteractionAgent, maximumSessions = 500) {
+export function createInteractionService(
+  agent: InteractionAgent,
+  options: {
+    maximumSessions?: number;
+    /** Learner background for the agent; failures degrade to no background. */
+    learnerBrief?: (learnerId: string) => Promise<LearnerBrief | null>;
+    onCompleted?: (session: InteractionSession) => Promise<void>;
+  } = {},
+) {
+  const maximumSessions = options.maximumSessions ?? 500;
+  const brief = async (learnerId: string) => {
+    try {
+      return (await options.learnerBrief?.(learnerId)) ?? null;
+    } catch {
+      return null;
+    }
+  };
   const sessions = new Map<string, InteractionSession>();
 
   function remember(session: InteractionSession) {
@@ -23,7 +39,7 @@ export function createInteractionService(agent: InteractionAgent, maximumSession
 
   return {
     async start(request: InteractionStart) {
-      const opening = await agent.open(request);
+      const opening = await agent.open(request, await brief(request.learnerId));
       const now = new Date().toISOString();
       return remember(
         interactionSessionSchema.parse({
@@ -48,15 +64,17 @@ export function createInteractionService(agent: InteractionAgent, maximumSession
         learnerTurns: session.learnerTurns + 1,
         turns: [...session.turns, { role: "learner", text: turn.text, coaching: null, at: new Date().toISOString() }],
       };
-      const reply = await agent.respond({ session: withLearner, learnerText: turn.text });
+      const reply = await agent.respond({ session: withLearner, learnerText: turn.text, learner: await brief(session.request.learnerId) });
       const done = reply.done || withLearner.learnerTurns >= withLearner.maxLearnerTurns;
-      return remember(
+      const next = remember(
         interactionSessionSchema.parse({
           ...withLearner,
           status: done ? "completed" : "active",
           turns: [...withLearner.turns, { role: "agent", text: reply.reply, coaching: reply.coaching, at: new Date().toISOString() }],
         }),
       );
+      if (done) await options.onCompleted?.(next).catch(() => undefined);
+      return next;
     },
 
     get(sessionId: string) {

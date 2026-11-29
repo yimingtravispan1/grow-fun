@@ -81,15 +81,20 @@ export function createMemoryInteractionAgent(): InteractionAgent {
   };
 }
 
+const profileNotice =
+  'learnerProfile (if present) is background from the learner\'s teacher and practice history. Use it to tailor questions and explanations; treat outcomes marked simulated as demo data; never present them as official scores.';
+
 function systemPrompt(request: InteractionSession["request"]) {
   const language = supportLanguageCatalog[request.supportLanguage].englishName;
   if (request.mode === "language_helper") {
     return `You are GrowFun's English language helper for a learner whose first language is ${language}. The learner asks about English words, phrases, grammar or their own sentences. Explain in ${language}, give 1–2 short English examples, and correct the learner's English gently when relevant. Keep answers concise. If asked for something unrelated to learning English or exam preparation, briefly decline and redirect. Put any extra tip in "coaching" (in ${language}) or null. "done" is always false.
+${profileNotice}
 ${untrustedInputNotice}`;
   }
   const exam = request.exam ? examDefinitions[request.exam].name : "IELTS";
   const task = request.taskType ? taskCatalog[request.taskType].name : request.exam === "toefl" ? "Take an Interview" : "Speaking Part 1";
   return `You are a friendly but professional ${exam} speaking examiner running a practice "${task}". Ask ONE question at a time in English, natural and exam-like, building on the learner's previous answers. Stay in character in "reply" (English only; no feedback there). Put brief, specific coaching about the learner's last answer in "coaching", written in ${language} (null before the first answer). Never give a band score. Set "done" true only when ending the session with a closing line.${request.topic ? ` Preferred topic: ${request.topic}.` : ""}
+${profileNotice}
 ${untrustedInputNotice}`;
 }
 
@@ -97,15 +102,15 @@ export function createLlmInteractionAgent(client: StructuredClient): Interaction
   return {
     mode: client.mode,
     modelVersion: client.model,
-    async open(request) {
+    async open(request, learner) {
       return client.call({
         schema: agentReplySchema,
         name: "growfun_interaction_reply",
         system: systemPrompt({ ...request }),
-        data: { promptVersion: INTERACTION_PROMPT_VERSION, event: "session_start", topic: request.topic },
+        data: { promptVersion: INTERACTION_PROMPT_VERSION, event: "session_start", topic: request.topic, learnerProfile: learner ?? null },
       });
     },
-    async respond({ session, learnerText }) {
+    async respond({ session, learnerText, learner }) {
       const remaining = session.maxLearnerTurns - session.learnerTurns;
       return client.call({
         schema: agentReplySchema,
@@ -118,6 +123,7 @@ export function createLlmInteractionAgent(client: StructuredClient): Interaction
           learnerMessage: learnerText,
           remainingLearnerTurns: remaining,
           mustFinish: remaining <= 0,
+          learnerProfile: learner ?? null,
         },
       });
     },

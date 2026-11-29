@@ -1,4 +1,4 @@
-import type { KnowledgeRetriever, PracticeOrchestrator } from "@growfun/domain";
+import type { KnowledgeRetriever, LearnerHistoryStore, LearningContextSource, LearningPlanner, PracticeOrchestrator } from "@growfun/domain";
 import {
   criterionCatalog,
   examDefinitions,
@@ -9,16 +9,23 @@ import {
   learnerTurnSchema,
   objectiveSubmissionSchema,
   openResponseSubmissionSchema,
+  planningRequestSchema,
   practiceSetRequestSchema,
   supportLanguageCatalog,
+  supportLanguageSchema,
   taskCatalog,
   toLearnerView,
 } from "@growfun/domain";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
+import { z } from "zod";
 import type { AssessmentService } from "./assessment/assessment-service.js";
 import { gradeObjective } from "./assessment/objective-grader.js";
 import { InteractionError, type InteractionService } from "./interaction/interaction-service.js";
+import { learnerBrief } from "./learner/learner-context.js";
+import { recordAssessment, recordObjective } from "./learner/record-events.js";
+import { type PlanStore, planOffersOfficialCloze, practiceRequestFromPlan } from "./planning/plan-practice.js";
+import { officialClozeToPracticeSet, type loadOfficialCloze } from "./practice/official-bank.js";
 import type { PracticeSetStore } from "./practice/practice-store.js";
 
 export type AppDependencies = {
@@ -27,13 +34,27 @@ export type AppDependencies = {
   store: PracticeSetStore;
   assessment: AssessmentService;
   interactions: InteractionService;
+  history: LearnerHistoryStore;
+  learnerContext: LearningContextSource;
+  planner: LearningPlanner;
+  plans: PlanStore;
+  loadOfficialCloze: typeof loadOfficialCloze;
   logger?: boolean;
 };
+
+const isLoopback = (ip: string) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(ip);
+const planPracticeSchema = z.object({
+  source: z.enum(["generated", "official"]).default("generated"),
+  supportLanguage: supportLanguageSchema.default("zh-CN"),
+});
 
 type ItemParams = { setId: string; itemId: string };
 
 export function buildApp(deps: AppDependencies) {
   const app = Fastify({ logger: deps.logger ?? true });
+  // History is best-effort: a failed write must not fail the learner's request.
+  const record = (write: Promise<void>, log: { warn: (value: object, message: string) => void }) =>
+    write.catch((error: unknown) => log.warn({ error }, "Learner history write failed"));
   app.register(cors, {
     origin: (origin, callback) => {
       const allowed = !origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
@@ -77,7 +98,9 @@ export function buildApp(deps: AppDependencies) {
     const parsed = objectiveSubmissionSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
     try {
-      return reply.send(gradeObjective(set.id, item, parsed.data));
+      const result = gradeObjective(set.id, item, parsed.data);
+      await record(recordObjective(deps.history, set, item, result), request.log);
+      return reply.send(result);
     } catch {
       return reply.code(400).send({ error: "invalid_submission" });
     }
@@ -92,6 +115,7 @@ export function buildApp(deps: AppDependencies) {
     if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
     try {
       const assessment = await deps.assessment.assess(set, item, parsed.data);
+      await record(recordAssessment(deps.history, set, assessment), request.log);
       return reply.send({ assessment, sampleResponse: item.openTask?.sampleResponse ?? null });
     } catch (error) {
       request.log.warn({ error }, "Response could not be assessed");
@@ -122,6 +146,48 @@ export function buildApp(deps: AppDependencies) {
       request.log.warn({ error }, "Interaction turn failed");
       return reply.code(422).send({ error: "interaction_failed" });
     }
+  });
+
+  app.post("/v1/plans", async (request, reply) => {
+    const parsed = planningRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_plan_request", details: parsed.error.flatten() });
+    try {
+      const plan = await deps.planner.plan(parsed.data);
+      deps.plans.save(plan, parsed.data);
+      return reply.send({ ...plan, offersOfficialSet: planOffersOfficialCloze(plan) });
+    } catch (error) {
+      request.log.warn({ error }, "Learning planning failed");
+      return reply.code(422).send({ error: "planning_failed" });
+    }
+  });
+
+  app.post<{ Params: { planId: string } }>("/v1/plans/:planId/practice-set", async (request, reply) => {
+    const entry = deps.plans.get(request.params.planId);
+    if (!entry) return reply.code(404).send({ error: "plan_not_found_or_expired" });
+    const parsed = planPracticeSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      if (parsed.data.source === "official") {
+        // Licensed local material: never serve it beyond this machine.
+        if (!isLoopback(request.ip)) return reply.code(403).send({ error: "official_practice_local_only" });
+        if (!planOffersOfficialCloze(entry.plan)) return reply.code(409).send({ error: "official_set_not_available_for_plan" });
+        const set = officialClozeToPracticeSet(await deps.loadOfficialCloze(), {
+          learnerId: entry.request.learnerId, supportLanguage: parsed.data.supportLanguage,
+        });
+        deps.store.save(set);
+        return reply.send(toLearnerView(set));
+      }
+      return reply.send(toLearnerView(await deps.orchestrator.generate(practiceRequestFromPlan(entry, parsed.data.supportLanguage))));
+    } catch (error) {
+      const code = error instanceof Error && error.message === "official_bank_unavailable" ? "official_bank_unavailable" : "practice_generation_failed";
+      request.log.warn({ error }, "Plan could not be turned into a practice set");
+      return reply.code(422).send({ error: code });
+    }
+  });
+
+  app.get<{ Params: { learnerId: string } }>("/v1/learners/:learnerId", async (request) => {
+    const context = await deps.learnerContext.load({ learnerId: request.params.learnerId, courseId: "academic-english" });
+    return { brief: learnerBrief(context), history: await deps.history.list(request.params.learnerId, 30) };
   });
 
   app.post("/v1/feedback", async (request, reply) => {

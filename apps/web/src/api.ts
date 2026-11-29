@@ -1,12 +1,21 @@
 import type {
   InteractionSession,
   LearnerPracticeSet,
+  LearningPlan,
   ObjectiveResult,
   PracticeSetRequestInput,
   ResponseAssessment,
+  SupportLanguage,
 } from "@growfun/domain";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3000";
+
+/**
+ * Local demo identity. All practice, assessments and conversations are recorded
+ * under this learner so the assistant can use them. Production must take the
+ * learner from authentication, never from the client.
+ */
+export const LEARNER_ID = "demo-toefl";
 
 export class ApiError extends Error {
   constructor(
@@ -29,7 +38,11 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const api = {
-  generateSet: (request: PracticeSetRequestInput) => post<LearnerPracticeSet>("/v1/practice-sets", request),
+  generateSet: (request: PracticeSetRequestInput) => post<LearnerPracticeSet>("/v1/practice-sets", { ...request, learnerId: LEARNER_ID }),
+  plan: (body: { learnerId: string; prompt: string; minutesAvailable: number; messages: Array<{ role: "user" | "assistant"; content: string }> }) =>
+    post<LearningPlan & { offersOfficialSet: boolean }>("/v1/plans", body),
+  planPracticeSet: (planId: string, source: "generated" | "official", supportLanguage: SupportLanguage) =>
+    post<LearnerPracticeSet>(`/v1/plans/${planId}/practice-set`, { source, supportLanguage }),
   checkObjective: (setId: string, itemId: string, answers: Array<{ questionId: string; response: string }>) =>
     post<ObjectiveResult>(`/v1/practice-sets/${setId}/items/${itemId}/objective`, { answers }),
   assessResponse: (setId: string, itemId: string, response: string, source: "typed" | "speech_transcript") =>
@@ -37,7 +50,7 @@ export const api = {
       response,
       source,
     }),
-  startInteraction: (body: unknown) => post<InteractionSession>("/v1/interactions", body),
+  startInteraction: (body: object) => post<InteractionSession>("/v1/interactions", { ...body, learnerId: LEARNER_ID }),
   sendTurn: (sessionId: string, text: string, inputMode: "typed" | "speech_transcript") =>
     post<InteractionSession>(`/v1/interactions/${sessionId}/turns`, { text, inputMode }),
   feedback: (targetId: string, helpful: boolean) => post<{ accepted: boolean }>("/v1/feedback", { targetId, helpful }),

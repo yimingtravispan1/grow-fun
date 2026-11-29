@@ -3,11 +3,12 @@ import { supportLanguageCatalog, supportLanguageIds } from "@growfun/domain";
 import { useState } from "react";
 import { ApiError, api } from "./api";
 import { uiText } from "./i18n";
+import { AssistantChat } from "./AssistantChat";
 import { InteractionPanel } from "./InteractionPanel";
 import { PracticeSetup } from "./PracticeSetup";
 import { PracticeSetView } from "./PracticeSetView";
 
-type Tab = "practice" | "interact";
+type Tab = "assistant" | "practice" | "interact";
 
 function initialLanguage(): SupportLanguage {
   try {
@@ -21,7 +22,7 @@ function initialLanguage(): SupportLanguage {
 
 export default function App() {
   const [supportLanguage, setSupportLanguage] = useState<SupportLanguage>(initialLanguage);
-  const [tab, setTab] = useState<Tab>("practice");
+  const [tab, setTab] = useState<Tab>("assistant");
   const [set, setSet] = useState<LearnerPracticeSet | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,9 +50,9 @@ export default function App() {
           <small>{text.brandTagline}</small>
         </div>
         <nav className="tabs">
-          {(["practice", "interact"] as const).map((id) => (
-            <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
-              {id === "practice" ? text.tabPractice : text.tabInteract}
+          {(["assistant", "practice", "interact"] as const).map((id) => (
+            <button key={id} className={tab === id && !set ? "active" : ""} onClick={() => { setTab(id); setSet(null); }}>
+              {id === "assistant" ? text.tabAssistant : id === "practice" ? text.tabPractice : text.tabInteract}
             </button>
           ))}
         </nav>
@@ -79,14 +80,21 @@ export default function App() {
       </header>
 
       <main>
-        {tab === "practice" &&
-          (set ? (
-            <PracticeSetView set={set} text={uiText(set.request.supportLanguage)} onReset={() => setSet(null)} />
-          ) : (
-            <PracticeSetup key={supportLanguage} text={text} supportLanguage={supportLanguage} busy={busy} error={error} onGenerate={generate} />
-          ))}
-        {tab === "interact" && <InteractionPanel key={supportLanguage} text={text} supportLanguage={supportLanguage} />}
+        {set ? <PracticeSetView set={set} text={uiText(set.request.supportLanguage)} onReset={() => setSet(null)} /> : null}
+        {!set && tab === "practice" ? (
+          <PracticeSetup key={supportLanguage} text={text} supportLanguage={supportLanguage} busy={busy} error={error} onGenerate={generate} />
+        ) : null}
+        {!set && tab === "interact" ? <InteractionPanel key={supportLanguage} text={text} supportLanguage={supportLanguage} /> : null}
       </main>
+
+      {/*
+        One assistant instance, outside <main> so position: fixed is not trapped by main's
+        animation transform: the main view on its tab, a floating panel during practice,
+        hidden but alive elsewhere so the conversation survives.
+      */}
+      <div className={set ? undefined : "assistant-home"} hidden={!set && tab !== "assistant"}>
+        <AssistantChat key={supportLanguage} text={text} supportLanguage={supportLanguage} floating={Boolean(set)} onPracticeSet={setSet} />
+      </div>
     </div>
   );
 }

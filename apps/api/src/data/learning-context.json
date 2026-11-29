@@ -1,0 +1,22 @@
+{
+  "teacherMaterials": [
+    {
+      "id": "academic-listening-notes", "learnerId": "demo-toefl", "courseId": "academic-english",
+      "version": 1, "updatedAt": "2026-11-01T18:00:00Z", "title": "学术听力：校园研究项目（模拟教师讲义）",
+      "content": "练习在简短学术语境中识别研究词汇的含义，并解释研究步骤。仅为原创演示材料，不是托福官方题目。",
+      "vocabulary": [
+        { "term": "hypothesis", "definition": "a proposed explanation that can be tested" },
+        { "term": "evidence", "definition": "information that supports or challenges an explanation" },
+        { "term": "variable", "definition": "a factor that can change in an investigation" },
+        { "term": "conclusion", "definition": "a judgment drawn from results" },
+        { "term": "observation", "definition": "information obtained by watching or measuring" }
+      ],
+      "objectives": ["在语境中理解研究词汇", "使用研究词汇完成简短解释"],
+      "status": "published", "simulated": true
+    }
+  ],
+  "learningRecords": [
+    { "id": "attempt-1", "learnerId": "demo-toefl", "courseId": "academic-english", "concept": "hypothesis", "observedAt": "2026-11-02T18:00:00Z", "outcome": "incorrect", "evidence": "模拟记录：将 hypothesis 误选为研究结论。", "simulated": true },
+    { "id": "attempt-2", "learnerId": "demo-toefl", "courseId": "academic-english", "concept": "evidence", "observedAt": "2026-11-02T18:01:00Z", "outcome": "needs_review", "evidence": "模拟复测记录：未能解释 evidence 的含义。", "simulated": true }
+  ]
+}

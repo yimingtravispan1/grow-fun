@@ -1,5 +1,6 @@
 import type { ProviderMode } from "@growfun/domain";
 import type { LlmTarget } from "./llm/structured-client.js";
+import type { PlanningTarget } from "./wiring.js";
 
 const env = process.env;
 
@@ -50,6 +51,30 @@ if (ragProvider === "openai" && (!env.OPENAI_API_KEY || !env.OPENAI_VECTOR_STORE
   throw new Error("OPENAI_API_KEY and OPENAI_VECTOR_STORE_ID are required when RAG_PROVIDER=openai");
 }
 
+const planningProvider = env.PLANNING_PROVIDER ?? "memory";
+if (planningProvider !== "memory" && planningProvider !== "openai" && planningProvider !== "qwen") {
+  throw new Error(`Unsupported PLANNING_PROVIDER: ${planningProvider} (expected memory | openai | qwen)`);
+}
+
+/** The planner needs tool calling, so it has its own provider list (OpenAI or Qwen). */
+function planningTarget(): PlanningTarget | null {
+  if (planningProvider === "memory") return null;
+  if (planningProvider === "openai") {
+    const model = env.OPENAI_PLANNING_MODEL ?? env.OPENAI_MODEL;
+    if (!env.OPENAI_API_KEY || !model) throw new Error("OPENAI_API_KEY and OPENAI_PLANNING_MODEL (or OPENAI_MODEL) are required when PLANNING_PROVIDER=openai");
+    return { provider: "openai", model };
+  }
+  if (!env.QWEN_API_KEY || !env.QWEN_MODEL || !env.QWEN_BASE_URL) {
+    throw new Error("PLANNING_PROVIDER=qwen requires QWEN_API_KEY, QWEN_MODEL and a region-matched QWEN_BASE_URL");
+  }
+  if (new URL(env.QWEN_BASE_URL).protocol !== "https:") throw new Error("QWEN_BASE_URL must use HTTPS");
+  return { provider: "qwen", model: env.QWEN_MODEL, apiKey: env.QWEN_API_KEY, baseURL: env.QWEN_BASE_URL };
+}
+
+const officialGuide = env.OFFICIAL_GUIDE !== "off";
+const learnerHistory = env.LEARNER_HISTORY ?? "file";
+if (learnerHistory !== "file" && learnerHistory !== "memory") throw new Error(`Unsupported LEARNER_HISTORY: ${learnerHistory}`);
+
 export const config = {
   port: Number(env.PORT ?? 3000),
   ragProvider,
@@ -59,4 +84,7 @@ export const config = {
   review: llmTarget(reviewProvider, "REVIEW"),
   assessment: llmTarget(assessmentProvider, "ASSESSMENT"),
   interaction: llmTarget(interactionProvider, "INTERACTION"),
+  planning: planningTarget(),
+  officialGuide,
+  learnerHistory,
 } as const;
