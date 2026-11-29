@@ -1,18 +1,27 @@
 node_modules/
-.env
-.env.local
-.expo/
 dist/
 coverage/
 *.log
 .DS_Store
+
+# Secrets
+.env
 .env.*
 !.env.example
-.codex-ppt-build/
-.codex-finalizer/
 *.pem
 *.p12
 *.p8
-*.mobileprovision
 *.keystore
 *.jks
+
+# Local tool state
+.claude/
+.codex-ppt-build/
+.codex-finalizer/
+
+# Licensed source material, extracted text, embeddings, question bank and learner history
+/local-data/
+# Pre-2026-11-28 locations; move their contents into local-data/ (see README)
+/.local-rag/
+/.local-question-bank/
+/*.pdf

@@ -1,140 +1,118 @@
 import { describe, expect, it } from "vitest";
 import {
-  dailyJourneySchema,
-  journeyRequestSchema,
-  lessonActivitySchema,
-  lessonGenerationRequestSchema,
-  practiceGenerationRequestSchema,
+  examDefinitions,
+  interactionStartSchema,
+  practiceItemSchema,
+  practiceSetRequestSchema,
+  snapToScale,
+  taskCatalog,
+  taskTypeIds,
+  tasksForExam,
 } from "./index.js";
 
-describe("journeyRequestSchema", () => {
-  it("applies the default session length", () => {
-    const result = journeyRequestSchema.parse({
-      familyId: "family-test",
-      childAgeBand: "provisional",
-      goal: "practice one learning goal",
-    });
-
-    expect(result.minutesAvailable).toBe(10);
+describe("exam catalog", () => {
+  it("assigns every task type to exactly one exam and keeps criteria within that exam", () => {
+    for (const id of taskTypeIds) {
+      const definition = taskCatalog[id];
+      expect(definition.id).toBe(id);
+      expect(id.startsWith(`${definition.exam}_`)).toBe(true);
+      if (definition.responseMode === "objective") {
+        expect(definition.questionKinds.length).toBeGreaterThan(0);
+        expect(definition.criteria).toHaveLength(0);
+      } else {
+        expect(definition.criteria.length).toBeGreaterThan(0);
+        expect(definition.criteria.every((criterion) => criterion.startsWith(definition.exam))).toBe(true);
+      }
+    }
+    expect(tasksForExam("ielts").length + tasksForExam("toefl").length).toBe(taskTypeIds.length);
   });
 
-  it("rejects sessions outside the MVP time box", () => {
-    const result = journeyRequestSchema.safeParse({
-      familyId: "family-test",
-      childAgeBand: "provisional",
-      goal: "practice one learning goal",
-      minutesAvailable: 30,
-    });
-
-    expect(result.success).toBe(false);
+  it("snaps bands to each exam's scale", () => {
+    expect(snapToScale(6.3, examDefinitions.ielts.scale)).toBe(6.5);
+    expect(snapToScale(9.7, examDefinitions.ielts.scale)).toBe(9);
+    expect(snapToScale(0.2, examDefinitions.toefl.scale)).toBe(1);
+    expect(snapToScale(4.74, examDefinitions.toefl.scale)).toBe(4.5);
   });
 });
 
-describe("dailyJourneySchema", () => {
-  const baseJourney = {
-    id: "journey-test",
-    title: "test",
-    focus: "test focus",
-    steps: [
-      {
-        title: "listen",
-        guidance: "listen once",
-        minutes: 5,
-        activityType: "listen" as const,
-        practiceItems: [
-          { word: "ship", ipa: "/ʃɪp/", contrastWord: "sheep", contrastIpa: "/ʃiːp/" },
-        ],
-      },
-    ],
-    parentNote: "test note",
-    evidence: [
-      {
-        knowledgeId: "knowledge-test",
-        title: "source",
-        summary: "summary",
-        sourceTitle: "source title",
-        sourceUrl: "https://example.com/source",
-        score: 0.9,
-      },
-    ],
-    review: { status: "demo_reviewed" as const, checks: ["checked"] },
-    source: "memory" as const,
+describe("practiceSetRequestSchema", () => {
+  it("applies Chinese support language and defaults", () => {
+    const request = practiceSetRequestSchema.parse({ exam: "ielts", taskTypes: ["ielts_writing_task2"], focus: "education topics" });
+    expect(request.supportLanguage).toBe("zh-CN");
+    expect(request.minutesAvailable).toBe(30);
+    expect(request.targetScore).toBeNull();
+  });
+
+  it("rejects task types from another exam and out-of-scale targets", () => {
+    expect(
+      practiceSetRequestSchema.safeParse({ exam: "toefl", taskTypes: ["ielts_writing_task2"], focus: "x topic" }).success,
+    ).toBe(false);
+    expect(
+      practiceSetRequestSchema.safeParse({ exam: "toefl", taskTypes: ["toefl_writing_email"], focus: "x topic", targetScore: 7 }).success,
+    ).toBe(false);
+  });
+});
+
+describe("practiceItemSchema", () => {
+  const base = {
+    id: "item-1",
+    title: "t",
+    instructions: "i",
+    glossary: [],
+    targetSkills: ["s"],
+    evidenceIds: ["e"],
+    durationMinutes: 3,
   };
 
-  it("enforces the maximum journey duration as a business rule", () => {
-    const result = dailyJourneySchema.safeParse({
-      ...baseJourney,
-      steps: [{ ...baseJourney.steps[0], minutes: 21 }],
+  it("requires choice answers to be one of the choices", () => {
+    const result = practiceItemSchema.safeParse({
+      ...base,
+      taskType: "toefl_reading_daily_life",
+      stimulus: "Notice text",
+      openTask: null,
+      questions: [{ kind: "choice", id: "q1", prompt: "p", choices: ["a", "b"], answer: "c", explanation: "x" }],
     });
     expect(result.success).toBe(false);
   });
 
-  it("requires contrast words and IPA transcriptions together", () => {
-    const result = dailyJourneySchema.safeParse({
-      ...baseJourney,
-      steps: [
-        {
-          ...baseJourney.steps[0],
-          practiceItems: [{ word: "ship", ipa: "/ʃɪp/", contrastWord: "sheep", contrastIpa: null }],
-        },
+  it("requires ordering fragments to match the answer's words", () => {
+    const valid = {
+      ...base,
+      taskType: "toefl_writing_build_sentence",
+      stimulus: "",
+      openTask: null,
+      questions: [
+        { kind: "ordering", id: "q1", prompt: "p", fragments: ["the library", "closes", "at nine"], answer: "The library closes at nine.", explanation: "x" },
       ],
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe("practiceGenerationRequestSchema", () => {
-  it("accepts a bounded user prompt and balanced trial count", () => {
-    const request = practiceGenerationRequestSchema.parse({
-      childAgeBand: "6–8 岁",
-      goal: "区分 right 和 light",
-      accent: "en-GB",
-      trialCount: 8,
-    });
-    expect(request.trialCount).toBe(8);
+    };
+    expect(practiceItemSchema.safeParse(valid).success).toBe(true);
+    const broken = structuredClone(valid);
+    broken.questions[0]!.fragments = ["the library", "opens", "at nine"];
+    expect(practiceItemSchema.safeParse(broken).success).toBe(false);
   });
 
-  it("rejects odd trial counts because target exposure would be unbalanced", () => {
+  it("requires open tasks for written tasks and rejects question kinds the task does not use", () => {
     expect(
-      practiceGenerationRequestSchema.safeParse({
-        childAgeBand: "6–8 岁",
-        goal: "区分 right 和 light",
-        accent: "en-GB",
-        trialCount: 7,
+      practiceItemSchema.safeParse({ ...base, taskType: "ielts_writing_task2", stimulus: "", openTask: null, questions: [] }).success,
+    ).toBe(false);
+    expect(
+      practiceItemSchema.safeParse({
+        ...base,
+        taskType: "toefl_reading_daily_life",
+        stimulus: "s",
+        openTask: null,
+        questions: [{ kind: "short_answer", id: "q1", prompt: "p", acceptedAnswers: ["a"], explanation: "x" }],
       }).success,
     ).toBe(false);
   });
 });
 
-describe("agentic lesson schemas", () => {
-  it("applies bounded defaults to a free-form lesson request", () => {
-    const request = lessonGenerationRequestSchema.parse({
-      childAgeBand: "6–8 岁",
-      prompt: "用水果主题练习听说",
-    });
-
-    expect(request.activityCount).toBe(4);
-    expect(request.minutesAvailable).toBe(10);
-    expect(request.learnerId).toBe("demo-learner");
-  });
-
-  it("requires a deterministic answer for closed activities", () => {
-    const result = lessonActivitySchema.safeParse({
-      id: "activity-1",
-      type: "listening_comprehension",
-      title: "listen",
-      instruction: "listen and choose",
-      stimulus: "Mia buys an apple.",
-      question: "What does Mia buy?",
-      choices: ["apple", "banana"],
-      answer: "orange",
-      answerExplanation: "test",
-      languageSupport: [],
-      targetConcepts: ["apple"],
-      evidenceIds: ["knowledge-1"],
-      durationMinutes: 2,
-    });
-
-    expect(result.success).toBe(false);
+describe("interactionStartSchema", () => {
+  it("requires an exam for speaking interviews but not for the language helper", () => {
+    expect(interactionStartSchema.safeParse({ mode: "speaking_interview" }).success).toBe(false);
+    expect(interactionStartSchema.safeParse({ mode: "language_helper" }).success).toBe(true);
+    expect(
+      interactionStartSchema.safeParse({ mode: "speaking_interview", exam: "ielts", taskType: "ielts_writing_task2" }).success,
+    ).toBe(false);
   });
 });

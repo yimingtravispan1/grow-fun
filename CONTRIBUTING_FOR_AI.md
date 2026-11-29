@@ -4,8 +4,8 @@ This file is the operating contract for Codex and human contributors.
 
 ## 1. Before changing code
 
-1. Read `PROJECT_BLUEPRINT.md` and the relevant package README.
-2. Check `FOUNDER_VALIDATION.md` when a change depends on a user or business assumption.
+1. Read `docs/PROJECT_BLUEPRINT.md` and `docs/PRACTICE_WORKFLOW.md` and `docs/ARCHITECTURE.md`.
+2. Check `docs/FOUNDER_VALIDATION.md` when a change depends on a user or business assumption.
 3. State the user story and acceptance criteria in the issue, task, or change description.
 4. Do not turn an open product decision into code without recording the assumption.
 
@@ -13,8 +13,8 @@ This file is the operating contract for Codex and human contributors.
 
 - `packages/domain` contains provider-neutral types, schemas, and business rules.
 - `apps/api` composes use cases and adapters.
-- `apps/mobile` consumes the HTTP contract; it does not import server modules.
-- Domain code must not import OpenAI, Supabase, Expo, Fastify, or future workflow frameworks.
+- `apps/web` consumes the HTTP contract; it does not import server modules.
+- Domain code must not import OpenAI, Supabase, React, Fastify, or future workflow frameworks.
 - Vendor SDK objects must be converted to application-owned types at the adapter boundary.
 
 ## 3. Change rules
@@ -23,7 +23,7 @@ This file is the operating contract for Codex and human contributors.
 - Do not add a framework for a hypothetical future requirement.
 - Keep model names, prompts, provider credentials, and endpoints in configuration/adapters.
 - Validate data at trust boundaries.
-- Never commit secrets, real family data, or raw child conversations.
+- Never commit secrets, real learner data, learner essays, or raw speaking transcripts.
 - Preserve safe behavior when AI or network services fail.
 - Add dependencies only when the standard library or existing dependency is insufficient.
 
@@ -40,8 +40,8 @@ Run the relevant app locally for changes affecting startup, routing, environment
 
 ## 5. Documentation rules
 
-- Update `PROJECT_BLUEPRINT.md` for architectural, API, data, safety, or scope decisions.
-- Update `FOUNDER_VALIDATION.md` only with sourced observations and explicit decisions.
+- Update `docs/PROJECT_BLUEPRINT.md` for architectural, API, data, safety, or scope decisions.
+- Update `docs/FOUNDER_VALIDATION.md` only with sourced observations and explicit decisions.
 - Add a dated decision row rather than silently changing a foundational choice.
 - Mark uncertain content as `Provisional`, `Assumption`, or `Open decision`.
 - Do not claim validation from implementation completion.

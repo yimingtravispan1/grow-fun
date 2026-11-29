@@ -1,237 +1,158 @@
+import { taskTypeIds, type LearnerPracticeSet } from "@growfun/domain";
 import { describe, expect, it } from "vitest";
-import { memoryAiProvider } from "./ai/memory-provider.js";
 import { buildApp } from "./app.js";
-import { localKnowledgeRetriever } from "./knowledge/local-retriever.js";
-import { demoExercise } from "./practice/demo-exercise.js";
-import { createMemoryExerciseGenerator } from "./practice/memory-exercise-generator.js";
-import { InMemoryLessonHistoryStore } from "./lesson/in-memory-lesson-history.js";
-import { createLessonOrchestrator } from "./lesson/lesson-orchestrator.js";
-import { createMemoryLessonAgent } from "./lesson/memory-lesson-agent.js";
-import { createMemoryLessonReviewAgent } from "./lesson/lesson-review-agents.js";
-import { memoryLanguageAssessmentProvider } from "./scoring/memory-language-provider.js";
-import { createScoringAgent } from "./scoring/scoring-agent.js";
-import { createMemoryTutorAgent } from "./tutor/memory-tutor-agent.js";
-import { createPracticeTutor } from "./tutor/practice-tutor.js";
+import { createWiring, memoryWiringConfig } from "./wiring.js";
+
+function setup() {
+  const deps = createWiring(memoryWiringConfig);
+  return { app: buildApp({ ...deps, logger: false }), deps };
+}
+
+async function generate(app: ReturnType<typeof buildApp>, payload: Record<string, unknown>) {
+  const response = await app.inject({ method: "POST", url: "/v1/practice-sets", payload });
+  return response;
+}
 
 describe("API", () => {
-  it("reports health", async () => {
-    const app = buildApp(memoryAiProvider);
-    const response = await app.inject({ method: "GET", url: "/health" });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: "ok" });
+  it("reports health and serves the exam catalog", async () => {
+    const { app } = setup();
+    expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
+    const catalog = (await app.inject({ method: "GET", url: "/v1/catalog" })).json();
+    expect(Object.keys(catalog.tasks)).toHaveLength(taskTypeIds.length);
+    expect(catalog.exams.toefl.scale.max).toBe(6);
     await app.close();
   });
 
-  it("previews a journey without an external AI call", async () => {
-    const app = buildApp(memoryAiProvider);
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/journeys/preview",
-      payload: {
-        familyId: "family-test",
-        childAgeBand: "provisional",
-        goal: "辨别 ship 和 sheep",
-        minutesAvailable: 10,
-      },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().source).toBe("memory");
-    expect(response.json().evidence[0].knowledgeId).toBe("vowel-i-long-short");
-    expect(response.json().steps.flatMap((step: { practiceItems: unknown[] }) => step.practiceItems).length).toBeGreaterThan(0);
-    expect(
-      response.json().steps.reduce((sum: number, step: { minutes: number }) => sum + step.minutes, 0),
-    ).toBe(10);
-    await app.close();
-  });
-
-  it("exposes retrieved evidence for inspecting the RAG result", async () => {
-    const app = buildApp(memoryAiProvider, localKnowledgeRetriever);
+  it("retrieves only knowledge for the selected exam", async () => {
+    const { app } = setup();
     const response = await app.inject({
       method: "POST",
       url: "/v1/knowledge/search",
-      payload: {
-        childAgeBand: "6–8 岁",
-        goal: "练习 right 和 light 的区别",
-        limit: 2,
-      },
+      payload: { exam: "toefl", taskTypes: ["toefl_writing_email"], query: "写邮件 email" },
     });
+    const matches = response.json().matches as Array<{ knowledgeId: string; exam: string; content?: string }>;
+    expect(matches[0]!.knowledgeId).toBe("toefl-writing-tasks");
+    expect(matches.every(({ exam }) => exam !== "ielts")).toBe(true);
+    expect(matches[0]!.content).toBeUndefined();
+    await app.close();
+  });
 
+  it("generates a learner view that hides answers, then grades objective answers on the server", async () => {
+    const { app, deps } = setup();
+    const response = await generate(app, {
+      exam: "toefl",
+      taskTypes: ["toefl_reading_daily_life", "toefl_writing_build_sentence"],
+      focus: "campus life",
+    });
     expect(response.statusCode).toBe(200);
-    expect(response.json().matches[0].knowledgeId).toBe("consonant-r-l");
-    expect(response.json().matches[0].content).toBeUndefined();
+    const set = response.json() as LearnerPracticeSet;
+    const raw = JSON.stringify(set);
+    expect(raw).not.toContain("\"answer\"");
+    expect(raw).not.toContain("acceptedAnswers");
+    expect(raw).not.toContain("sampleResponse");
+
+    const stored = deps.store.get(set.id)!;
+    const reading = stored.items[0]!;
+    const answers = reading.questions.map((question) => ({
+      questionId: question.id,
+      response: question.kind === "choice" ? question.answer : "",
+    }));
+    const graded = await app.inject({
+      method: "POST",
+      url: `/v1/practice-sets/${set.id}/items/${reading.id}/objective`,
+      payload: { answers },
+    });
+    expect(graded.statusCode).toBe(200);
+    expect(graded.json().correct).toBe(graded.json().total);
+
+    const ordering = stored.items[1]!;
+    const first = ordering.questions[0]!;
+    const wrongOrder = await app.inject({
+      method: "POST",
+      url: `/v1/practice-sets/${set.id}/items/${ordering.id}/objective`,
+      payload: { answers: [{ questionId: first.id, response: "still I need to add the conclusion" }] },
+    });
+    expect(wrongOrder.json().results[0].isCorrect).toBe(false);
     await app.close();
   });
 
-  it("serves and scores the complete web practice demo", async () => {
-    const scoringAgent = createScoringAgent(memoryLanguageAssessmentProvider);
-    const app = buildApp(memoryAiProvider, localKnowledgeRetriever, scoringAgent);
-    const exerciseResponse = await app.inject({ method: "GET", url: "/v1/practice/demo" });
-
-    expect(exerciseResponse.statusCode).toBe(200);
-    expect(exerciseResponse.json().id).toBe(demoExercise.id);
-
-    const scoreResponse = await app.inject({
-      method: "POST",
-      url: "/v1/practice/score",
-      payload: {
-        sessionId: "session-api-test",
-        exerciseId: demoExercise.id,
-        exerciseVersion: demoExercise.version,
-        childAgeBand: demoExercise.childAgeBand,
-        listeningAttempts: demoExercise.listeningTrials.map((trial) => ({
-          trialId: trial.id,
-          selectedWord: trial.audioText,
-          replayCount: 0,
-          responseTimeMs: 900,
-        })),
-        transcript: "The sheep is on the ship.",
-        recording: { durationMs: 2_000, mimeType: "audio/webm", sizeBytes: 10_000 },
-        parentObservation: {
-          listening: "stable",
-          production: "independent",
-          difficulty: "appropriate",
-          note: "",
-        },
-      },
-    });
-
-    expect(scoreResponse.statusCode).toBe(200);
-    expect(scoreResponse.json().dimensions.listening.score).toBe(100);
-    expect(scoreResponse.json().dimensions.pronunciation.status).toBe("not_assessed");
-    await app.close();
-  });
-
-  it("generates a RAG-grounded exercise and scores that exact version", async () => {
-    const scoringAgent = createScoringAgent(memoryLanguageAssessmentProvider);
-    const generator = createMemoryExerciseGenerator(localKnowledgeRetriever);
-    const app = buildApp(memoryAiProvider, localKnowledgeRetriever, scoringAgent, generator);
-    const generationResponse = await app.inject({
-      method: "POST",
-      url: "/v1/practice/generate",
-      payload: {
-        childAgeBand: "6–8 岁",
-        goal: "区分 right 和 light",
-        accent: "en-GB",
-        trialCount: 6,
-      },
-    });
-
-    expect(generationResponse.statusCode).toBe(200);
-    const exercise = generationResponse.json();
-    expect(exercise.words.map(({ word }: { word: string }) => word)).toEqual(["right", "light"]);
-    expect(exercise.generation.source).toBe("memory");
-    expect(exercise.listeningTrials).toHaveLength(6);
-
-    const scoreResponse = await app.inject({
-      method: "POST",
-      url: "/v1/practice/score",
-      payload: {
-        sessionId: "session-generated-test",
-        exerciseId: exercise.id,
-        exerciseVersion: exercise.version,
-        childAgeBand: exercise.childAgeBand,
-        listeningAttempts: exercise.listeningTrials.map((trial: { id: string; audioText: string }) => ({
-          trialId: trial.id,
-          selectedWord: trial.audioText,
-          replayCount: 0,
-          responseTimeMs: 800,
-        })),
-        transcript: "I can hear right and light.",
-        recording: { durationMs: 2_000, mimeType: "audio/webm", sizeBytes: 10_000 },
-        parentObservation: {
-          listening: "stable",
-          production: "independent",
-          difficulty: "appropriate",
-          note: "",
-        },
-      },
-    });
-
-    expect(scoreResponse.statusCode).toBe(200);
-    expect(scoreResponse.json().exerciseId).toBe(exercise.id);
-    expect(scoreResponse.json().dimensions.listening.score).toBe(100);
-    await app.close();
-  });
-
-  it("exposes the complete agentic lesson workflow", async () => {
-    const orchestrator = createLessonOrchestrator({
-      retriever: localKnowledgeRetriever,
-      generationAgent: createMemoryLessonAgent(),
-      reviewAgent: createMemoryLessonReviewAgent(),
-      history: new InMemoryLessonHistoryStore(),
-      reviewMode: "auto",
-    });
-    const app = buildApp(memoryAiProvider, localKnowledgeRetriever, undefined, undefined, orchestrator);
+  it("assesses a written response per criterion and never scores audio criteria", async () => {
+    const { app } = setup();
+    const set = (await generate(app, { exam: "ielts", taskTypes: ["ielts_writing_task2"], focus: "education" })).json() as LearnerPracticeSet;
+    const essay =
+      "It is often argued that university education should be free. However, others believe students should pay. In my view, free tuition is better because it widens access. For example, talented students from poor families can study without debt. Moreover, society benefits from a more educated workforce. On the other hand, free education costs taxpayers a lot, and some students may not value it. Nevertheless, I believe the advantages outweigh the drawbacks. Therefore, governments should fund higher education, while asking graduates who earn high salaries to contribute through taxes. Overall, free university education is a worthwhile investment for the whole of society and for the next generation of workers and citizens.";
     const response = await app.inject({
       method: "POST",
-      url: "/v1/lessons/generate",
-      payload: {
-        learnerId: "api-learner",
-        childAgeBand: "6–8 岁",
-        prompt: "水果主题的听说练习",
-        accent: "en-US",
-        minutesAvailable: 10,
-        activityCount: 4,
-      },
+      url: `/v1/practice-sets/${set.id}/items/${set.items[0]!.id}/response`,
+      payload: { response: essay, source: "typed" },
     });
-
     expect(response.statusCode).toBe(200);
-    expect(response.json().activities).toHaveLength(4);
-    expect(response.json().orchestration.status).toBe("published");
-    expect(response.json().evidence[0].knowledgeId).toBe("method-purposeful-oral-language");
+    const { assessment, sampleResponse } = response.json();
+    expect(sampleResponse).toBeTruthy();
+    expect(assessment.status).toBe("needs_retry"); // ~110 words is under half of 250
+    expect(assessment.estimatedBand).toBeNull();
+
+    const long = await app.inject({
+      method: "POST",
+      url: `/v1/practice-sets/${set.id}/items/${set.items[0]!.id}/response`,
+      payload: { response: `${essay} ${essay}`, source: "typed" },
+    });
+    const estimated = long.json().assessment;
+    expect(estimated.status).toBe("estimated");
+    expect(estimated.criteria).toHaveLength(4);
+    expect(estimated.estimatedBand).toBeGreaterThanOrEqual(0);
+    expect(estimated.estimatedBand).toBeLessThanOrEqual(9);
+    expect((estimated.estimatedBand * 2) % 1).toBe(0);
+    expect(estimated.supportLanguage).toBe("zh-CN");
     await app.close();
   });
 
-  it("checks a lesson answer and runs the post-answer tutor dialog", async () => {
-    const history = new InMemoryLessonHistoryStore();
-    const orchestrator = createLessonOrchestrator({
-      retriever: localKnowledgeRetriever,
-      generationAgent: createMemoryLessonAgent(),
-      reviewAgent: createMemoryLessonReviewAgent(),
-      history,
-      reviewMode: "never",
+  it("scores TOEFL Listen and Repeat deterministically and leaves delivery not assessed", async () => {
+    const { app, deps } = setup();
+    const set = (await generate(app, { exam: "toefl", taskTypes: ["toefl_speaking_listen_repeat"], focus: "campus" })).json() as LearnerPracticeSet;
+    const item = deps.store.get(set.id)!.items[0]!;
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/practice-sets/${set.id}/items/${item.id}/response`,
+      payload: { response: item.stimulus, source: "speech_transcript" },
     });
-    const app = buildApp(memoryAiProvider, localKnowledgeRetriever, undefined, undefined, orchestrator, {
-      lessons: history,
-      tutor: createPracticeTutor(createMemoryTutorAgent()),
+    const { assessment } = response.json();
+    expect(assessment.estimatedBand).toBe(6);
+    expect(assessment.criteria.find((c: { criterionId: string }) => c.criterionId === "toefl_delivery").status).toBe("not_assessed");
+    expect(assessment.coverage).toBe(0.5);
+    await app.close();
+  });
+
+  it("runs a bounded speaking-interview interaction", async () => {
+    const { app } = setup();
+    const started = await app.inject({
+      method: "POST",
+      url: "/v1/interactions",
+      payload: { mode: "speaking_interview", exam: "toefl", taskType: "toefl_speaking_interview" },
     });
-    const lesson = (
-      await app.inject({
+    expect(started.statusCode).toBe(200);
+    let session = started.json();
+    expect(session.turns[0].role).toBe("agent");
+
+    for (let index = 0; index < 4; index += 1) {
+      const next = await app.inject({
         method: "POST",
-        url: "/v1/lessons/generate",
-        payload: { learnerId: "tutor-api", childAgeBand: "6–8 岁", prompt: "水果主题的听说练习", activityCount: 3 },
-      })
-    ).json();
-    const activity = lesson.activities[0];
+        url: `/v1/interactions/${session.id}/turns`,
+        payload: { text: "I usually go for a walk because it helps me relax after studying." },
+      });
+      expect(next.statusCode).toBe(200);
+      session = next.json();
+    }
+    expect(session.status).toBe("completed");
+    const afterEnd = await app.inject({ method: "POST", url: `/v1/interactions/${session.id}/turns`, payload: { text: "hello" } });
+    expect(afterEnd.statusCode).toBe(409);
+    await app.close();
+  });
 
-    const answer = await app.inject({
-      method: "POST",
-      url: "/v1/lessons/answer",
-      payload: { lessonId: lesson.id, activityId: activity.id, response: activity.answer },
-    });
-    expect(answer.statusCode).toBe(200);
-    expect(answer.json().correct).toBe(activity.type === "guided_speaking" ? null : true);
-
-    const offTopic = await app.inject({
-      method: "POST",
-      url: "/v1/lessons/tutor",
-      payload: { lessonId: lesson.id, activityId: activity.id, learnerResponse: activity.answer, history: [], message: "今天天气怎么样？" },
-    });
-    expect(offTopic.json()).toMatchObject({ intent: "off_topic", nextStep: "await_question" });
-
-    const understood = await app.inject({
-      method: "POST",
-      url: "/v1/lessons/tutor",
-      payload: { lessonId: lesson.id, activityId: activity.id, learnerResponse: activity.answer, history: [], message: "明白了" },
-    });
-    expect(understood.json()).toMatchObject({ intent: "understood", nextStep: "offer_continue_or_exit" });
-
-    const missing = await app.inject({
-      method: "POST",
-      url: "/v1/lessons/tutor",
-      payload: { lessonId: "lesson-missing", activityId: activity.id, learnerResponse: "", history: [], message: "懂了" },
-    });
-    expect(missing.statusCode).toBe(404);
+  it("rejects mismatched exam/task requests", async () => {
+    const { app } = setup();
+    const response = await generate(app, { exam: "ielts", taskTypes: ["toefl_writing_email"], focus: "x topic" });
+    expect(response.statusCode).toBe(400);
     await app.close();
   });
 });

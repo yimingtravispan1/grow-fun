@@ -1,56 +1,78 @@
 # GrowFun
 
-GrowFun is an early-stage parent-guided English listening and speaking product. The current web Demo combines a cost-aware agentic lesson workflow with the original sound-discrimination and pronunciation-validation flow.
+GrowFun 是面向**雅思 / 托福**考生的 AI 助教，目标是做成老师的“数字分身”。主界面是一个对话框：学生说想练什么，助教参考老师的建议、官方指南和学生自己的练习记录来安排练习；开始做题后，界面切换为考试形式的作答页，对话框变成浮动面板，随时可以继续问。
 
-## Repository map
+需求分析、目标架构与 Agent 编排方案见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-- `apps/mobile` — Expo/React Native client
-- `apps/web` — React/Vite product-validation client
-- `apps/api` — TypeScript HTTP API and AI adapter boundary
-- `packages/domain` — provider-independent domain contracts
-- `apps/api/src/knowledge` — curated pronunciation knowledge and replaceable retrievers
-- `RAG_DEMO.md` — RAG architecture, limits, and Demo walkthrough
-- `FOUNDER_VALIDATION.md` — assumptions and experiments
-- `PROJECT_BLUEPRINT.md` — product and architecture source of truth
-- `CONTRIBUTING_FOR_AI.md` — working rules for Codex and contributors
-- `WEB_DEMO.md` — web exercise scope, scoring boundaries, and runbook
-- `AGENTIC_LESSON_WORKFLOW.md` — free-form lesson orchestration, RAG grounding, review policy, and novelty controls
+## 现在能做什么
 
-## Web practice Demo
+- **助教对话 → 练习计划**：托福阅读的规划 Agent 通过工具调用检索 ETS 官方指南，读取学生上下文，给出可调整的计划；确认后可以生成原创练习，或做一组本地 ETS 官方填词。
+- **专项练习**：雅思 7 种、托福 2026 12 种题型，按真实格式出题。客观题由服务端程序判分，答案不会下发到浏览器。写作和口语按各评分维度估分，并引用学生原文作为证据。
+- **对练**：口语模拟考官和语言助手，都会参考学生的学习简报。
+- **学习记录**：客观题结果、写作 / 口语评估、完成的对练都会写入该学生的历史，下一次规划和对练会用到。
 
-The fastest way to validate the current product slice is the web client:
+## 仓库结构
 
-1. Run `npm install` from the repository root.
-2. Run `npm run start:api:memory` in the first terminal.
-3. Run `npm run dev:web` in the second terminal.
-4. Open `http://127.0.0.1:5173`.
+- `apps/web`：React/Vite 客户端（助教对话、练习界面、对练）
+- `apps/api`：Fastify API
+  - `planning/`：规划 Agent，以及计划转练习
+  - `practice/`：出题编排、官方题库
+  - `assessment/`：判分与评估
+  - `interaction/`：对练会话
+  - `learner/`：学习历史与学习者上下文
+  - `knowledge/`：备考资料、OG、组合检索
+  - `wiring.ts`：唯一的组装点
+- `packages/domain`：与模型供应商无关的题型目录、Zod 契约与接口
+- `scripts/`：OG 文本抽取、向量化、检索评测、规划真实模型验收
+- `docs/`：架构、蓝图、流程、OG 评测、验证假设、待办
+- `local-data/`（git 忽略）：版权材料与私有数据，见下文
 
-The main generator accepts a parent prompt and creates a multi-activity lesson across vocabulary listening, listening comprehension, guided speaking, and—when useful—sound discrimination. A deterministic Orchestrator retrieves reviewed teaching evidence, invokes one creative generation Agent, validates answers and novelty, and invokes a separate review Agent only when the configured cost policy requires it. The original sound-pair practice and scoring experience remains available from the generated lesson page.
+## 本地运行（不需要 API key）
 
-To evaluate OpenAI-backed content and grammar feedback, set `SCORING_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_SCORING_MODEL`, then run `npm run dev:api`. This mode still does not claim to assess pronunciation accuracy.
+```bash
+npm install
+npm run start:api:memory
+```
 
-For an OpenAI-compatible open-source model endpoint, set `EXERCISE_PROVIDER=open_source`, `OPEN_SOURCE_LLM_BASE_URL`, and `OPEN_SOURCE_LLM_MODEL`. See `GENERATION_PIPELINE.md` for configuration, trust boundaries, and the fixed evaluation command.
+在另一个终端运行：
 
-For free-form agentic lessons, configure `LESSON_PROVIDER`. It supports `memory`, `openai`, and `open_source`. `LESSON_REVIEW_MODE=auto` is the recommended default: deterministic checks always run, while the second model is called only for risk flags, validation warnings, or weak retrieval. See `AGENTIC_LESSON_WORKFLOW.md`.
+```bash
+npm run dev:web
+```
 
-## iOS Simulator MVP setup
+然后打开 `http://127.0.0.1:5173`。memory 模式使用确定性的种子题和规则；规划显示为“规则演示”。
 
-Requirements: Node.js 22.13 or later, Xcode 26.4 or later, an installed iOS Simulator runtime, and CocoaPods.
+## 接入真实模型
 
-1. Run `npm install` from the repository root.
-2. Run `npm run start:api:memory` in the first terminal. This deliberately bypasses OpenAI so local product validation cannot be blocked by credentials or network access. Use `npm run dev:api:memory` only when you need automatic restart after API code changes.
-3. Boot an iPhone simulator.
-4. The first time, run `npm run ios --workspace @growfun/mobile` to compile and install the Development Build.
-5. On later runs, keep the Development Build installed and run `npm run dev:mobile` in the second terminal.
+按能力分别选择提供方，变量含义见 `.env.example`：
 
-The Simulator MVP validates this flow: choose an age band and sound contrast, retrieve relevant teaching knowledge, generate a short parent-guided activity, play example words, inspect source evidence, complete the steps, and record lightweight feedback. Session state is intentionally temporary.
+| 能力 | 提供方变量 | 可选值 |
+|---|---|---|
+| 规划 Agent | `PLANNING_PROVIDER` | memory / openai / qwen |
+| 出题、审核 | `GENERATION_PROVIDER`、`REVIEW_PROVIDER` | memory / openai / open_source |
+| 写作、口语评估 | `ASSESSMENT_PROVIDER` | memory / openai / open_source |
+| 对练 | `INTERACTION_PROVIDER` | memory / openai / open_source |
+| 助教对话轮次路由（小模型） | `ROUTER_PROVIDER` | memory / openai / open_source |
+| 知识问答、练习中题目讲解 | `TUTOR_PROVIDER`（默认同 `INTERACTION_PROVIDER`） | memory / openai / open_source |
 
-To exercise the OpenAI adapter separately, set `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and an explicit `OPENAI_MODEL`, then use `npm run dev:api`. Retrieval remains local by default. See `RAG_DEMO.md` for the optional OpenAI Vector Store configuration.
+## local-data/
 
-### Simulator boundaries
+```text
+local-data/
+  sources/        原始 PDF（OG、Practice Test）
+  rag/og-text/    抽取的 OG 单元、片段和向量（npm run rag:embed）
+  question-bank/  官方题组（答案键只留在服务端）
+  learners/       学习历史（每个学生一个 JSONL 文件）
+```
 
-Use Simulator for navigation, forms, API integration, system-voice playback, loading/error states, and session completion. Microphone quality, pronunciation assessment, device permissions, and real-device performance require physical-device testing and are outside this milestone. The web and mobile clients share provider-neutral contracts from `packages/domain`, so the validated exercise and scoring flow can move to mobile without importing browser UI code.
+可以用 `LOCAL_DATA_DIR` 改到其他位置。目录里的内容都不进入 Git。官方材料只在本机使用，接口只接受本机连接。
 
-## First milestone
+## 检查
 
-The current milestone proves the provisional journey and technical boundaries, not market demand. Before expanding it, replace the provisional assumptions in `FOUNDER_VALIDATION.md` with evidence from family interviews.
+```bash
+npm run typecheck
+npm test
+npm run build:web
+```
+
+贡献规则见 [CONTRIBUTING_FOR_AI.md](CONTRIBUTING_FOR_AI.md)。
