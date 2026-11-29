@@ -31,7 +31,15 @@ function sourceLabel(source: LessonPlan["orchestration"]["generation"]["source"]
   return "本地编排 + RAG";
 }
 
-export function LessonPreview({ lesson, onStartLegacy }: { lesson: LessonPlan; onStartLegacy: () => void }) {
+export function LessonPreview({
+  lesson,
+  onStartLegacy,
+  onStartLesson,
+}: {
+  lesson: LessonPlan;
+  onStartLegacy: () => void;
+  onStartLesson: () => void;
+}) {
   const reviewCopy =
     lesson.orchestration.review.status === "not_required"
       ? "成本策略：未调用审核模型"
@@ -49,6 +57,7 @@ export function LessonPreview({ lesson, onStartLegacy }: { lesson: LessonPlan; o
           <span className="eyebrow">本次 Agentic Workflow 结果</span>
           <h1 id="lesson-title">{lesson.title}</h1>
           <p>{lesson.summary}</p>
+          <button className="primary-button hero-button" onClick={onStartLesson} type="button">开始本节练习</button>
         </div>
         <div className="course-meta-card">
           <strong>{sourceLabel(lesson.orchestration.generation.source)}</strong>

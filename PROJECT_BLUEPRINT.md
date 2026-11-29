@@ -198,6 +198,8 @@ Tool calls must be allowlisted, schema-validated, observable, and limited to the
 - `GET /v1/practice/demo` — returns the versioned listening/speaking exercise
 - `POST /v1/practice/score` — validates and scores a practice submission
 - `POST /v1/practice/feedback` — records whether the score matches the parent's observation
+- `POST /v1/lessons/answer` — deterministically checks one submitted answer for a generated lesson activity
+- `POST /v1/lessons/tutor` — one post-answer tutor turn: intent recognition, scoped explanation, and the next dialog step
 
 Future endpoints for families, persisted journeys, audio upload, and progress history are added only with an approved user story and data policy.
 
@@ -290,3 +292,4 @@ A feature is done only when:
 | 2026-09-06 | Focus the Demo on listening discrimination and pronunciation with local RAG | Test one concrete teaching value proposition while retaining provider portability | User tests reject the problem or require a different first learning outcome |
 | 2026-09-28 | Validate the complete exercise on web before copying UI to mobile | Shorter iteration loop while shared domain/API contracts preserve portability | Validated demand requires native device capabilities or store distribution |
 | 2026-09-28 | Score text content and grammar but mark pronunciation as unassessed | Transcript correctness is not acoustic pronunciation evidence | A child-calibrated pronunciation provider passes an explicit evaluation set |
+| 2026-11-28 | Allow a bounded post-answer tutor conversation per activity, gated by intent recognition | Learners need to ask about a question they just answered before moving on; off-topic requests must not reach a child | Pilot transcripts show learners need cross-activity or free conversation, or the off-topic filter misfires |

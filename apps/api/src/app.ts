@@ -1,16 +1,21 @@
 import type { AiProvider, KnowledgeRetriever, LessonOrchestrator, PracticeExerciseGenerator, ScoringAgent } from "@growfun/domain";
 import {
+  activityAnswerSubmissionSchema,
   journeyRequestSchema,
   knowledgeQuerySchema,
   lessonGenerationRequestSchema,
   practiceFeedbackSchema,
   practiceGenerationRequestSchema,
   practiceSubmissionSchema,
+  tutorChatRequestSchema,
 } from "@growfun/domain";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { demoExercise } from "./practice/demo-exercise.js";
 import { InMemoryExerciseStore } from "./practice/in-memory-exercise-store.js";
+import type { LessonHistoryStore } from "./lesson/in-memory-lesson-history.js";
+import { checkActivityAnswer } from "./tutor/answer-checker.js";
+import type { PracticeTutor } from "./tutor/practice-tutor.js";
 
 export function buildApp(
   aiProvider: AiProvider,
@@ -18,6 +23,7 @@ export function buildApp(
   scoringAgent?: ScoringAgent,
   exerciseGenerator?: PracticeExerciseGenerator,
   lessonOrchestrator?: LessonOrchestrator,
+  lessonPractice?: { lessons: Pick<LessonHistoryStore, "get">; tutor: PracticeTutor },
 ) {
   const app = Fastify({ logger: true });
   const exerciseStore = new InMemoryExerciseStore();
@@ -67,6 +73,39 @@ export function buildApp(
       } catch (error) {
         request.log.warn({ error }, "Agentic lesson workflow could not be completed");
         return reply.code(422).send({ error: "lesson_generation_failed" });
+      }
+    });
+  }
+
+  if (lessonPractice) {
+    const findActivity = (lessonId: string, activityId: string) => {
+      const lesson = lessonPractice.lessons.get(lessonId);
+      const activity = lesson?.activities.find(({ id }) => id === activityId);
+      return lesson && activity ? { lesson, activity } : null;
+    };
+
+    app.post("/v1/lessons/answer", async (request, reply) => {
+      const parsed = activityAnswerSubmissionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+      }
+      const found = findActivity(parsed.data.lessonId, parsed.data.activityId);
+      if (!found) return reply.code(404).send({ error: "lesson_activity_not_found_or_expired" });
+      return reply.send(checkActivityAnswer(found.lesson.id, found.activity, parsed.data.response));
+    });
+
+    app.post("/v1/lessons/tutor", async (request, reply) => {
+      const parsed = tutorChatRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+      }
+      const found = findActivity(parsed.data.lessonId, parsed.data.activityId);
+      if (!found) return reply.code(404).send({ error: "lesson_activity_not_found_or_expired" });
+      try {
+        return reply.send(await lessonPractice.tutor.respond(found.lesson, parsed.data, request.log));
+      } catch (error) {
+        request.log.warn({ error }, "Tutor turn could not be completed");
+        return reply.code(422).send({ error: "tutor_turn_failed" });
       }
     });
   }
