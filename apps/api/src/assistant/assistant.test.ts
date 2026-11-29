@@ -229,13 +229,16 @@ describe("POST /v1/assistant/turns — routing", () => {
 
 describe("POST /v1/assistant/turns — in-practice item tutor", () => {
   it("re-reads the item server-side and withholds answers until the learner submits", async () => {
-    const tutorAgent: ItemTutorAgent = { mode: "openai", modelVersion: "test", respond: vi.fn(async () => ({ intent: "question_about_item" as const, confidence: 0.9, reply: "先找出题干里的关键词。" })) };
+    // A model that walks the learner to the answer before they submit (seen with a real small model).
+    const tutorAgent: ItemTutorAgent = { mode: "openai", modelVersion: "test", respond: vi.fn(async () => ({ intent: "question_about_item" as const, confidence: 0.9, reply: "文中强调连通性，所以应该选 B。" })) };
     const { app, deps, turn } = setup({ tutorAgent });
     const set = await openSet(app);
     const item = set.items[0]!;
     const before = (await turn({ message: "这题答案是什么", practice: { setId: set.id, itemId: item.id } })).json();
-    expect(before).toMatchObject({ kind: "item_tutor", tutorIntent: "question_about_item", nextStep: "confirm_understanding", item: { attempted: false, title: item.title } });
-    expect(before.reply.endsWith(zh.confirmSuffix)).toBe(true);
+    expect(before).toMatchObject({ kind: "item_tutor", tutorIntent: "question_about_item", nextStep: "await_question", item: { attempted: false, title: item.title } });
+    expect(before.reply).not.toContain("选 B");
+    expect(before.reply).toContain(zh.notAttempted("").slice(0, 12));
+    expect(before.provenance).toEqual({ mode: "memory", modelVersion: null });
     const seen = vi.mocked(tutorAgent.respond).mock.calls[0]![0];
     expect(seen.attempt).toBeUndefined();
     expect(seen.learner).not.toBeNull();
@@ -279,10 +282,10 @@ describe("POST /v1/assistant/turns — in-practice item tutor", () => {
     expect((await turn({ message: "下一题", practice: at(last.id) })).json()).toMatchObject({ nextStep: "end_practice", isLastItem: true });
     expect((await turn({ message: "退出", practice: at(first.id) })).json()).toMatchObject({ tutorIntent: "exit_practice", nextStep: "end_practice" });
     expect(tutorAgent.respond).not.toHaveBeenCalled();
-    // "还是不懂" is a follow-up question even when the model says "understood".
+    // "还是不懂" is a follow-up question even when the model says "understood" (before submitting: a hint).
     const confused = (await turn({ message: "还是不懂", practice: at(first.id) })).json();
     expect(tutorAgent.respond).toHaveBeenCalledOnce();
-    expect(confused).toMatchObject({ tutorIntent: "question_about_item", nextStep: "confirm_understanding" });
+    expect(confused).toMatchObject({ tutorIntent: "question_about_item", nextStep: "await_question" });
     await app.close();
   });
 

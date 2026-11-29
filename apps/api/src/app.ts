@@ -61,7 +61,7 @@ export function buildApp(deps: AppDependencies) {
   const app = Fastify({ logger: deps.logger ?? true });
   // History is best-effort: a failed write must not fail the learner's request.
   const record = (write: Promise<void>, log: { warn: (value: object, message: string) => void }) =>
-    write.catch((error: unknown) => log.warn({ error }, "Learner history write failed"));
+    write.catch((error: unknown) => log.warn({ err: error }, "Learner history write failed"));
   app.register(cors, {
     origin: (origin, callback) => {
       const allowed = !origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
@@ -92,7 +92,7 @@ export function buildApp(deps: AppDependencies) {
     try {
       return reply.send(toLearnerView(await deps.orchestrator.generate(parsed.data)));
     } catch (error) {
-      request.log.warn({ error }, "Practice set workflow could not be completed");
+      request.log.warn({ err: error }, "Practice set workflow could not be completed");
       return reply.code(422).send({ error: "practice_generation_failed", reason: error instanceof Error ? error.message : "unknown" });
     }
   });
@@ -128,7 +128,7 @@ export function buildApp(deps: AppDependencies) {
       await record(recordAssessment(deps.history, set, assessment), request.log);
       return reply.send({ assessment, sampleResponse: item.openTask?.sampleResponse ?? null });
     } catch (error) {
-      request.log.warn({ error }, "Response could not be assessed");
+      request.log.warn({ err: error }, "Response could not be assessed");
       return reply.code(422).send({ error: "assessment_failed" });
     }
   });
@@ -139,7 +139,7 @@ export function buildApp(deps: AppDependencies) {
     try {
       return reply.send(await deps.interactions.start(parsed.data));
     } catch (error) {
-      request.log.warn({ error }, "Interaction could not be started");
+      request.log.warn({ err: error }, "Interaction could not be started");
       return reply.code(422).send({ error: "interaction_failed" });
     }
   });
@@ -153,7 +153,7 @@ export function buildApp(deps: AppDependencies) {
       if (error instanceof InteractionError) {
         return reply.code(error.code === "session_not_found" ? 404 : 409).send({ error: error.code });
       }
-      request.log.warn({ error }, "Interaction turn failed");
+      request.log.warn({ err: error }, "Interaction turn failed");
       return reply.code(422).send({ error: "interaction_failed" });
     }
   });
@@ -166,7 +166,7 @@ export function buildApp(deps: AppDependencies) {
       return reply.send(await deps.assistant.turn(parsed.data, request.log));
     } catch (error) {
       if (error instanceof AssistantError) return reply.code(404).send({ error: error.code });
-      request.log.warn({ error }, "Assistant turn failed");
+      request.log.warn({ err: error }, "Assistant turn failed");
       return reply.code(422).send({ error: "assistant_turn_failed" });
     }
   });
@@ -179,7 +179,7 @@ export function buildApp(deps: AppDependencies) {
       deps.plans.save(plan, parsed.data);
       return reply.send({ ...plan, offersOfficialSet: planOffersOfficialCloze(plan) });
     } catch (error) {
-      request.log.warn({ error }, "Learning planning failed");
+      request.log.warn({ err: error }, "Learning planning failed");
       return reply.code(422).send({ error: "planning_failed" });
     }
   });
@@ -203,8 +203,8 @@ export function buildApp(deps: AppDependencies) {
       return reply.send(toLearnerView(await deps.orchestrator.generate(practiceRequestFromPlan(entry, parsed.data.supportLanguage))));
     } catch (error) {
       const code = error instanceof Error && error.message === "official_bank_unavailable" ? "official_bank_unavailable" : "practice_generation_failed";
-      request.log.warn({ error }, "Plan could not be turned into a practice set");
-      return reply.code(422).send({ error: code });
+      request.log.warn({ err: error }, "Plan could not be turned into a practice set");
+      return reply.code(422).send({ error: code, reason: error instanceof Error ? error.message.slice(0, 500) : "unknown" });
     }
   });
 

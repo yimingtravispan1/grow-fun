@@ -92,7 +92,7 @@ export function createAssistantService(deps: AssistantDependencies) {
     try {
       return { result: { ...(await deps.classifier.classify(input)), mixed }, source: deps.classifier.mode };
     } catch (error) {
-      log.warn({ error }, "Turn classifier failed; using deterministic fallback");
+      log.warn({ err: error }, "Turn classifier failed; using deterministic fallback");
       return { result: { ...(await fallbackClassifier.classify(input)), mixed }, source: "memory" };
     }
   }
@@ -144,7 +144,7 @@ export function createAssistantService(deps: AssistantDependencies) {
           history: request.messages,
           supportLanguage: request.supportLanguage,
           learner: learner.brief,
-        }, (error) => log.warn({ error }, "Item tutor agent failed; using deterministic fallback"));
+        }, (error) => log.warn({ err: error }, "Item tutor agent failed; using deterministic fallback"));
         return done({
           kind: "item_tutor",
           routing,
@@ -182,7 +182,7 @@ export function createAssistantService(deps: AssistantDependencies) {
       // ask_knowledge: retrieve, answer directly, bind citations to what was actually retrieved.
       const [evidence, learner] = await Promise.all([
         retrieveForQuestion(deps.retriever, request.message).catch((error: unknown) => {
-          log.warn({ error }, "Knowledge retrieval failed; answering without evidence");
+          log.warn({ err: error }, "Knowledge retrieval failed; answering without evidence");
           return [];
         }),
         brief(request.learnerId),
@@ -197,7 +197,7 @@ export function createAssistantService(deps: AssistantDependencies) {
       try {
         draft = await agent.answer(input);
       } catch (error) {
-        log.warn({ error }, "Knowledge agent failed; using deterministic fallback");
+        log.warn({ err: error }, "Knowledge agent failed; using deterministic fallback");
         agent = fallbackKnowledge;
         draft = await agent.answer(input);
       }

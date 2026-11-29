@@ -222,6 +222,14 @@ export function createItemTutor(agent: ItemTutorAgent) {
         case "question_about_item": {
           if (questionsAsked >= MAX_TUTOR_QUESTIONS_PER_ITEM) return finish(text.tutorCap, "offer_continue_or_exit", 0);
           asked.set(key, questionsAsked + 1);
+          // Before the learner submits, a model can still solve the item from the passage and walk
+          // them to the answer (observed with gpt-5-nano despite the prompt). Enforce it in code:
+          // pre-submission explanations are the deterministic hint, never model text.
+          if (!input.attempt) {
+            provenance = { mode: "memory", modelVersion: null };
+            const hint = composeMemoryExplanation(input).slice(0, MAX_REPLY_LENGTH);
+            return finish(hint, "await_question", MAX_TUTOR_QUESTIONS_PER_ITEM - questionsAsked - 1);
+          }
           const candidate = draft.reply.trim();
           const explanation = candidate.length > 0 && candidate.length <= MAX_REPLY_LENGTH
             ? candidate
