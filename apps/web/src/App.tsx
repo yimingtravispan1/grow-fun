@@ -23,10 +23,29 @@ function initialLanguage(): SupportLanguage {
 export default function App() {
   const [supportLanguage, setSupportLanguage] = useState<SupportLanguage>(initialLanguage);
   const [tab, setTab] = useState<Tab>("assistant");
-  const [set, setSet] = useState<LearnerPracticeSet | null>(null);
+  const [set, setSetState] = useState<LearnerPracticeSet | null>(null);
+  // The item the learner is working on; the floating assistant discusses this one.
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const text = uiText(supportLanguage);
+
+  function setSet(next: LearnerPracticeSet | null) {
+    setSetState(next);
+    setActiveItemId(next?.items[0]?.id ?? null);
+  }
+
+  function focusItem(itemId: string) {
+    setActiveItemId(itemId);
+    document.getElementById(`item-${itemId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function advance() {
+    if (!set) return;
+    const index = set.items.findIndex(({ id }) => id === activeItemId);
+    const next = set.items[index + 1];
+    if (next) focusItem(next.id);
+  }
 
   async function generate(request: PracticeSetRequestInput) {
     setBusy(true);
@@ -80,7 +99,9 @@ export default function App() {
       </header>
 
       <main>
-        {set ? <PracticeSetView set={set} text={uiText(set.request.supportLanguage)} onReset={() => setSet(null)} /> : null}
+        {set ? (
+          <PracticeSetView set={set} text={uiText(set.request.supportLanguage)} activeItemId={activeItemId} onActivateItem={setActiveItemId} onReset={() => setSet(null)} />
+        ) : null}
         {!set && tab === "practice" ? (
           <PracticeSetup key={supportLanguage} text={text} supportLanguage={supportLanguage} busy={busy} error={error} onGenerate={generate} />
         ) : null}
@@ -93,7 +114,15 @@ export default function App() {
         hidden but alive elsewhere so the conversation survives.
       */}
       <div className={set ? undefined : "assistant-home"} hidden={!set && tab !== "assistant"}>
-        <AssistantChat key={supportLanguage} text={text} supportLanguage={supportLanguage} floating={Boolean(set)} onPracticeSet={setSet} />
+        <AssistantChat
+          key={supportLanguage}
+          text={text}
+          supportLanguage={supportLanguage}
+          practice={set && activeItemId ? { set, itemId: activeItemId } : null}
+          onPracticeSet={setSet}
+          onAdvance={advance}
+          onExitPractice={() => { setSet(null); setTab("assistant"); }}
+        />
       </div>
     </div>
   );

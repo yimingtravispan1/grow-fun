@@ -52,6 +52,8 @@ npm run dev:web
 | 出题、审核 | `GENERATION_PROVIDER`、`REVIEW_PROVIDER` | memory / openai / open_source |
 | 写作、口语评估 | `ASSESSMENT_PROVIDER` | memory / openai / open_source |
 | 对练 | `INTERACTION_PROVIDER` | memory / openai / open_source |
+| 助教对话轮次路由（小模型） | `ROUTER_PROVIDER` | memory / openai / open_source |
+| 知识问答、练习中题目讲解 | `TUTOR_PROVIDER`（默认同 `INTERACTION_PROVIDER`） | memory / openai / open_source |
 
 ## local-data/
 

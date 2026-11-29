@@ -1,4 +1,6 @@
 import type {
+  AssistantTurnRequestInput,
+  AssistantTurnResponse,
   InteractionSession,
   LearnerPracticeSet,
   LearningPlan,
@@ -39,6 +41,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export const api = {
   generateSet: (request: PracticeSetRequestInput) => post<LearnerPracticeSet>("/v1/practice-sets", { ...request, learnerId: LEARNER_ID }),
+  assistantTurn: (body: Omit<AssistantTurnRequestInput, "learnerId">) => post<AssistantTurnResponse>("/v1/assistant/turns", { ...body, learnerId: LEARNER_ID }),
   plan: (body: { learnerId: string; prompt: string; minutesAvailable: number; messages: Array<{ role: "user" | "assistant"; content: string }> }) =>
     post<LearningPlan & { offersOfficialSet: boolean }>("/v1/plans", body),
   planPracticeSet: (planId: string, source: "generated" | "official", supportLanguage: SupportLanguage) =>

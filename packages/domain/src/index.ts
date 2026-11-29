@@ -9,6 +9,7 @@ export * from "./interaction.js";
 export * from "./learner-history.js";
 export * from "./learning-context.js";
 export * from "./planning.js";
+export * from "./assistant.js";
 
 export const learnerFeedbackSchema = z.object({
   targetId: z.string().min(1).max(100),

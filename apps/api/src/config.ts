@@ -24,6 +24,9 @@ const generationProvider = providerMode("GENERATION_PROVIDER", "memory");
 const reviewProvider = providerMode("REVIEW_PROVIDER", generationProvider);
 const assessmentProvider = providerMode("ASSESSMENT_PROVIDER", "memory");
 const interactionProvider = providerMode("INTERACTION_PROVIDER", "memory");
+// Assistant chat: a small model routes turns; the tutor explains knowledge questions and the open practice item.
+const routerProvider = providerMode("ROUTER_PROVIDER", "memory");
+const tutorProvider = providerMode("TUTOR_PROVIDER", interactionProvider);
 
 /**
  * Resolve an LLM target for one capability. Each capability can name its own
@@ -84,6 +87,8 @@ export const config = {
   review: llmTarget(reviewProvider, "REVIEW"),
   assessment: llmTarget(assessmentProvider, "ASSESSMENT"),
   interaction: llmTarget(interactionProvider, "INTERACTION"),
+  router: llmTarget(routerProvider, "ROUTER"),
+  tutor: llmTarget(tutorProvider, "TUTOR"),
   planning: planningTarget(),
   officialGuide,
   learnerHistory,

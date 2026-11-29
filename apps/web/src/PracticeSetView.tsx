@@ -7,9 +7,16 @@ import { MicIcon, PlayIcon, ResetIcon, StopIcon } from "./icons";
 import { ScoreReport } from "./ScoreReport";
 import { speak, stopSpeaking, useDictation } from "./speech";
 
-type Props = { set: LearnerPracticeSet; text: UiText; onReset: () => void };
+type Props = {
+  set: LearnerPracticeSet;
+  text: UiText;
+  /** Item the floating assistant is discussing; set when the learner interacts with an item. */
+  activeItemId: string | null;
+  onActivateItem: (itemId: string) => void;
+  onReset: () => void;
+};
 
-export function PracticeSetView({ set, text, onReset }: Props) {
+export function PracticeSetView({ set, text, activeItemId, onActivateItem, onReset }: Props) {
   const zh = set.request.supportLanguage === "zh-CN";
   return (
     <section className="set">
@@ -61,19 +68,21 @@ export function PracticeSetView({ set, text, onReset }: Props) {
       </div>
 
       {set.items.map((item, index) => (
-        <ItemCard key={item.id} index={index} set={set} item={item} text={text} zh={zh} />
+        <ItemCard key={item.id} index={index} set={set} item={item} text={text} zh={zh} active={item.id === activeItemId} onActivate={() => onActivateItem(item.id)} />
       ))}
     </section>
   );
 }
 
-function ItemCard({ set, item, index, text, zh }: { set: LearnerPracticeSet; item: LearnerPracticeItem; index: number; text: UiText; zh: boolean }) {
+function ItemCard({ set, item, index, text, zh, active, onActivate }: {
+  set: LearnerPracticeSet; item: LearnerPracticeItem; index: number; text: UiText; zh: boolean; active: boolean; onActivate: () => void;
+}) {
   const task = taskCatalog[item.taskType];
   const [transcriptVisible, setTranscriptVisible] = useState(task.stimulusMode !== "listen");
   const [playing, setPlaying] = useState(false);
 
   return (
-    <article className="panel item">
+    <article id={`item-${item.id}`} className={`panel item ${active ? "active" : ""}`} onPointerDownCapture={onActivate} onFocusCapture={onActivate}>
       <header>
         <span className="item-number mono">{String(index + 1).padStart(2, "0")}</span>
         <div>

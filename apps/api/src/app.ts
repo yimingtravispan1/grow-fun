@@ -1,5 +1,6 @@
 import type { KnowledgeRetriever, LearnerHistoryStore, LearningContextSource, LearningPlanner, PracticeOrchestrator } from "@growfun/domain";
 import {
+  assistantTurnRequestSchema,
   criterionCatalog,
   examDefinitions,
   interactionModeCatalog,
@@ -19,6 +20,7 @@ import {
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { z } from "zod";
+import { AssistantError, type AssistantService } from "./assistant/assistant-service.js";
 import type { AssessmentService } from "./assessment/assessment-service.js";
 import { gradeObjective } from "./assessment/objective-grader.js";
 import { InteractionError, type InteractionService } from "./interaction/interaction-service.js";
@@ -26,12 +28,17 @@ import { learnerBrief } from "./learner/learner-context.js";
 import { recordAssessment, recordObjective } from "./learner/record-events.js";
 import { type PlanStore, planOffersOfficialCloze, practiceRequestFromPlan } from "./planning/plan-practice.js";
 import { officialClozeToPracticeSet, type loadOfficialCloze } from "./practice/official-bank.js";
+import type { ItemAttemptStore } from "./practice/attempt-store.js";
 import type { PracticeSetStore } from "./practice/practice-store.js";
 
 export type AppDependencies = {
   retriever: KnowledgeRetriever;
   orchestrator: PracticeOrchestrator;
   store: PracticeSetStore;
+  /** Latest graded result per item, for the in-practice tutor. */
+  attempts: ItemAttemptStore;
+  /** Assistant chat turns: router → knowledge answer | planner | item tutor | fixed text. */
+  assistant: AssistantService;
   assessment: AssessmentService;
   interactions: InteractionService;
   history: LearnerHistoryStore;
@@ -99,6 +106,7 @@ export function buildApp(deps: AppDependencies) {
     if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
     try {
       const result = gradeObjective(set.id, item, parsed.data);
+      deps.attempts.save(set.id, item.id, { kind: "objective", at: new Date().toISOString(), result });
       await record(recordObjective(deps.history, set, item, result), request.log);
       return reply.send(result);
     } catch {
@@ -115,6 +123,8 @@ export function buildApp(deps: AppDependencies) {
     if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
     try {
       const assessment = await deps.assessment.assess(set, item, parsed.data);
+      const { status, estimatedBand, summary, nextStep } = assessment;
+      deps.attempts.save(set.id, item.id, { kind: "assessment", at: new Date().toISOString(), assessment: { status, estimatedBand, summary, nextStep } });
       await record(recordAssessment(deps.history, set, assessment), request.log);
       return reply.send({ assessment, sampleResponse: item.openTask?.sampleResponse ?? null });
     } catch (error) {
@@ -145,6 +155,19 @@ export function buildApp(deps: AppDependencies) {
       }
       request.log.warn({ error }, "Interaction turn failed");
       return reply.code(422).send({ error: "interaction_failed" });
+    }
+  });
+
+  // One assistant chat turn. Nothing here writes learner history: chat replies are model- or template-authored.
+  app.post("/v1/assistant/turns", async (request, reply) => {
+    const parsed = assistantTurnRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_request", details: parsed.error.flatten() });
+    try {
+      return reply.send(await deps.assistant.turn(parsed.data, request.log));
+    } catch (error) {
+      if (error instanceof AssistantError) return reply.code(404).send({ error: error.code });
+      request.log.warn({ error }, "Assistant turn failed");
+      return reply.code(422).send({ error: "assistant_turn_failed" });
     }
   });
 

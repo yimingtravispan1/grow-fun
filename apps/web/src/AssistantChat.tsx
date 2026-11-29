@@ -1,10 +1,23 @@
-import type { LearnerPracticeSet, LearningPlan, SupportLanguage } from "@growfun/domain";
+import type { AssistantTurnResponse, LearnerPracticeSet, SupportLanguage } from "@growfun/domain";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, LEARNER_ID } from "./api";
+import { api, ApiError } from "./api";
 import type { UiText } from "./i18n";
 
-type PlanReply = LearningPlan & { offersOfficialSet: boolean };
-type Turn = { role: "learner" | "assistant"; content: string; plan?: PlanReply };
+type PlanReply = Extract<AssistantTurnResponse, { kind: "plan" }>["plan"];
+type Answer = Extract<AssistantTurnResponse, { kind: "answer" }>;
+type Tutor = Extract<AssistantTurnResponse, { kind: "item_tutor" }>;
+type Option = Extract<AssistantTurnResponse, { kind: "clarify" }>["options"][number];
+type Turn = {
+  role: "learner" | "assistant";
+  content: string;
+  plan?: PlanReply;
+  answer?: Pick<Answer, "citations" | "grounded" | "provenance">;
+  tutor?: Pick<Tutor, "nextStep" | "isLastItem">;
+  options?: Option[];
+};
+
+/** The practice item the learner is on, by reference; the server re-reads its content. */
+export type OpenPractice = { set: LearnerPracticeSet; itemId: string };
 
 const skillZh: Record<string, string> = {
   factual: "事实理解", vocabulary: "语境词汇", inference: "推断", reference: "指代", purpose: "修辞目的",
@@ -21,10 +34,15 @@ const taskEn = { complete_words: "Complete the Words", daily_life: "Read in Dail
 export function AssistantChat(props: {
   text: UiText;
   supportLanguage: SupportLanguage;
-  floating: boolean;
+  practice: OpenPractice | null;
   onPracticeSet: (set: LearnerPracticeSet) => void;
+  /** The tutor decided to move on: focus the next item. */
+  onAdvance: () => void;
+  onExitPractice: () => void;
 }) {
-  const { text, supportLanguage, floating } = props;
+  const { text, supportLanguage, practice } = props;
+  const floating = practice !== null;
+  const itemIndex = practice ? practice.set.items.findIndex(({ id }) => id === practice.itemId) : -1;
   const zh = supportLanguage === "zh-CN";
   const [turns, setTurns] = useState<Turn[]>([{ role: "assistant", content: text.assistantGreeting }]);
   const [input, setInput] = useState("");
@@ -43,32 +61,36 @@ export function AssistantChat(props: {
     if (floating) setCollapsed(window.matchMedia("(max-width: 640px)").matches);
   }, [floating]);
 
-  async function send() {
-    const prompt = input.trim();
-    if (busy || prompt.length < 2) return;
-    const minutes = Number(prompt.match(/(\d+)\s*(?:分钟|min)/i)?.[1] ?? 10);
-    const history = turns.slice(-8).map((turn) => ({
+  async function send(override?: { message: string; intent: Option["intent"] }) {
+    const prompt = (override?.message ?? input).trim();
+    if (busy || prompt.length < 1) return;
+    const messages = turns.slice(-8).map((turn) => ({
       role: turn.role === "learner" ? ("user" as const) : ("assistant" as const),
       content: (turn.plan?.draft ? `${turn.content}\n${JSON.stringify(turn.plan.draft)}` : turn.content).slice(0, 2000),
     }));
     setTurns((current) => [...current, { role: "learner", content: prompt }]);
-    setInput("");
+    if (!override) setInput("");
     setError(null);
-    setBusy(text.planning);
+    setBusy(text.thinking);
     try {
-      const plan = await api.plan({
-        learnerId: LEARNER_ID, prompt, minutesAvailable: Math.min(30, Math.max(5, minutes)), messages: history,
+      const response = await api.assistantTurn({
+        message: prompt,
+        supportLanguage,
+        messages,
+        practice: practice ? { setId: practice.set.id, itemId: practice.itemId } : null,
+        intentHint: override?.intent ?? null,
       });
-      setTurns((current) => [...current, { role: "assistant", content: plan.message, plan }]);
+      setTurns((current) => [...current, toTurn(response)]);
+      if (response.kind === "item_tutor" && response.nextStep === "advance") props.onAdvance();
     } catch (reason) {
-      setError(reason instanceof ApiError ? `${text.planFailed} (${reason.message})` : text.apiError);
-      setInput(prompt);
+      setError(reason instanceof ApiError ? `${text.turnFailed} (${reason.message})` : text.apiError);
+      if (!override) setInput(prompt);
     } finally {
       setBusy(null);
     }
   }
 
-  async function practice(planId: string, source: "generated" | "official") {
+  async function startPractice(planId: string, source: "generated" | "official") {
     setError(null);
     setBusy(source === "official" ? text.loadingOfficial : text.generating);
     try {
@@ -86,7 +108,9 @@ export function AssistantChat(props: {
         <span className="mark" aria-hidden="true" />
         <div>
           <strong>{text.assistantTitle}</strong>
-          {floating ? null : <small>{text.assistantLead}</small>}
+          {practice && itemIndex >= 0 ? (
+            <small>{text.discussing(itemIndex + 1, practice.set.items[itemIndex]!.title)}</small>
+          ) : floating ? null : <small>{text.assistantLead}</small>}
         </div>
         {floating ? (
           <button className="ghost" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}>
@@ -101,6 +125,41 @@ export function AssistantChat(props: {
             {turns.map((turn, index) => (
               <article className={`turn ${turn.role}`} key={index}>
                 <p>{turn.content}</p>
+                {turn.answer ? (
+                  <div className="answer-meta">
+                    <span className="eyebrow">{turn.answer.provenance.modelVersion ? text.answerByModel(turn.answer.provenance.modelVersion) : text.answerByRules}</span>
+                    {turn.answer.grounded ? null : <p className="note">{text.notGrounded}</p>}
+                    {turn.answer.citations.length > 0 ? (
+                      <ul className="citations" aria-label={text.sources}>
+                        {turn.answer.citations.map((citation) => (
+                          <li key={citation.knowledgeId}>
+                            {citation.sourceUrl ? <a href={citation.sourceUrl} target="_blank" rel="noreferrer">{citation.title}</a> : citation.title}
+                            <small>{citation.sourceTitle}</small>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+                {turn.options && turn.options.length > 0 ? (
+                  <div className="turn-actions">
+                    {turn.options.map((option) => (
+                      <button key={option.label} className="secondary" type="button" disabled={Boolean(busy)} onClick={() => void send(option)}>{option.label}</button>
+                    ))}
+                  </div>
+                ) : null}
+                {turn.tutor && index === turns.length - 1 && practice ? (
+                  turn.tutor.nextStep === "offer_continue_or_exit" ? (
+                    <div className="turn-actions">
+                      {turn.tutor.isLastItem ? null : <button className="secondary" type="button" disabled={Boolean(busy)} onClick={props.onAdvance}>{text.nextItem}</button>}
+                      <button className="ghost" type="button" disabled={Boolean(busy)} onClick={props.onExitPractice}>{text.finishPractice}</button>
+                    </div>
+                  ) : turn.tutor.nextStep === "end_practice" ? (
+                    <div className="turn-actions">
+                      <button className="secondary" type="button" onClick={props.onExitPractice}>{text.backToAssistant}</button>
+                    </div>
+                  ) : null
+                ) : null}
                 {turn.plan?.draft ? (
                   <div className="plan">
                     <span className="eyebrow">{turn.plan.provider === "memory" ? text.planByRules : text.planByAgent(turn.plan.provider)}</span>
@@ -118,9 +177,9 @@ export function AssistantChat(props: {
                       ))}
                     </ul>
                     <div className="plan-actions">
-                      <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => void practice(turn.plan!.id, "generated")}>{text.generateFromPlan}</button>
+                      <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => void startPractice(turn.plan!.id, "generated")}>{text.generateFromPlan}</button>
                       {turn.plan.offersOfficialSet ? (
-                        <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => void practice(turn.plan!.id, "official")}>{text.officialSet}</button>
+                        <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => void startPractice(turn.plan!.id, "official")}>{text.officialSet}</button>
                       ) : null}
                       <button className="ghost" type="button" disabled={Boolean(busy)} onClick={() => { setInput(text.adjustPrefix); inputRef.current?.focus(); }}>{text.adjustPlan}</button>
                     </div>
@@ -145,7 +204,7 @@ export function AssistantChat(props: {
               maxLength={1000}
               value={input}
               disabled={Boolean(busy)}
-              placeholder={text.assistantPlaceholder}
+              placeholder={practice ? text.discussPlaceholder : text.assistantPlaceholder}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -154,10 +213,25 @@ export function AssistantChat(props: {
                 }
               }}
             />
-            <button className="primary" type="submit" disabled={Boolean(busy) || input.trim().length < 2}>{text.send}</button>
+            <button className="primary" type="submit" disabled={Boolean(busy) || input.trim().length < 1}>{text.send}</button>
           </form>
         </>
       )}
     </section>
   );
+}
+
+function toTurn(response: AssistantTurnResponse): Turn {
+  switch (response.kind) {
+    case "plan":
+      return { role: "assistant", content: response.plan.message, plan: response.plan };
+    case "answer":
+      return { role: "assistant", content: response.reply, answer: { citations: response.citations, grounded: response.grounded, provenance: response.provenance } };
+    case "item_tutor":
+      return { role: "assistant", content: response.reply, tutor: { nextStep: response.nextStep, isLastItem: response.isLastItem } };
+    case "clarify":
+      return { role: "assistant", content: response.reply, options: response.options };
+    case "redirect":
+      return { role: "assistant", content: response.reply };
+  }
 }

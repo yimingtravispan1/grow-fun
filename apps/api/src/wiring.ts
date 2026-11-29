@@ -3,6 +3,10 @@ import { createAssessmentService } from "./assessment/assessment-service.js";
 import { createLlmAssessmentProvider } from "./assessment/llm-assessment-provider.js";
 import { memoryAssessmentProvider } from "./assessment/memory-assessment-provider.js";
 import type { AppDependencies } from "./app.js";
+import { createAssistantService } from "./assistant/assistant-service.js";
+import { createLlmItemTutorAgent, createMemoryItemTutorAgent } from "./assistant/item-tutor.js";
+import { createLlmKnowledgeAgent, createMemoryKnowledgeAgent } from "./assistant/knowledge-answerer.js";
+import { createLlmTurnClassifier, createMemoryTurnClassifier } from "./assistant/turn-classifier.js";
 import { createFileContextSource } from "./context/file-context-source.js";
 import { createLlmInteractionAgent, createMemoryInteractionAgent } from "./interaction/interaction-agents.js";
 import { createInteractionService } from "./interaction/interaction-service.js";
@@ -22,6 +26,7 @@ import { createLlmPracticeAgent, createLlmReviewAgent } from "./practice/llm-pra
 import { createMemoryPracticeAgent, createMemoryReviewAgent } from "./practice/memory-practice-agent.js";
 import { loadOfficialCloze } from "./practice/official-bank.js";
 import { createPracticeOrchestrator, type ReviewMode } from "./practice/practice-orchestrator.js";
+import { InMemoryItemAttemptStore } from "./practice/attempt-store.js";
 import { InMemoryPracticeSetStore } from "./practice/practice-store.js";
 
 export type PlanningTarget =
@@ -40,6 +45,10 @@ export type WiringConfig = {
   review: LlmTarget | null;
   assessment: LlmTarget | null;
   interaction: LlmTarget | null;
+  /** Small model for assistant turn routing; null = deterministic classifier. */
+  router: LlmTarget | null;
+  /** Knowledge answers and the in-practice item tutor; null = deterministic agents. */
+  tutor: LlmTarget | null;
   planning: PlanningTarget | null;
 };
 
@@ -65,6 +74,10 @@ export function createWiring(config: WiringConfig, overrides: { contextSeed?: Le
   const reviewClient = client(config.review);
   const assessmentClient = client(config.assessment);
   const interactionClient = client(config.interaction);
+  const routerClient = client(config.router);
+  const tutorClient = client(config.tutor);
+  const attempts = new InMemoryItemAttemptStore();
+  const plans = new PlanStore();
 
   const planner: LearningPlanner = createLearningPlanner({
     tools: createPlanningTools(officialGuide, learnerContext),
@@ -75,13 +88,26 @@ export function createWiring(config: WiringConfig, overrides: { contextSeed?: Le
         : {}),
   });
 
-  return {
+  const dependencies: AppDependencies = {
     retriever,
     store,
+    attempts,
     history,
     learnerContext,
     planner,
-    plans: new PlanStore(),
+    plans,
+    assistant: createAssistantService({
+      classifier: routerClient ? createLlmTurnClassifier(routerClient) : createMemoryTurnClassifier(),
+      knowledgeAgent: tutorClient ? createLlmKnowledgeAgent(tutorClient) : createMemoryKnowledgeAgent(),
+      tutorAgent: tutorClient ? createLlmItemTutorAgent(tutorClient) : createMemoryItemTutorAgent(),
+      retriever,
+      // Resolved per call so tests (and future adapters) can swap the planner on the returned dependencies.
+      planner: { plan: (request) => dependencies.planner.plan(request) },
+      plans,
+      store,
+      attempts,
+      learnerContext,
+    }),
     loadOfficialCloze: () => loadOfficialCloze(),
     orchestrator: createPracticeOrchestrator({
       retriever,
@@ -96,6 +122,7 @@ export function createWiring(config: WiringConfig, overrides: { contextSeed?: Le
       onCompleted: (session) => recordInteraction(history, session),
     }),
   };
+  return dependencies;
 }
 
 export const memoryWiringConfig: WiringConfig = {
@@ -107,5 +134,7 @@ export const memoryWiringConfig: WiringConfig = {
   review: null,
   assessment: null,
   interaction: null,
+  router: null,
+  tutor: null,
   planning: null,
 };
