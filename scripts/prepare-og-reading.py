@@ -97,7 +97,7 @@ def main():
         if references:
             media.append({"pdfPage": p, "references": sorted(set(x.lower() for x in references)),
                           "status": "missing", "embeddedAttachmentDetected": False})
-    manifest = {"source": SOURCE.name, "sha256": source_hash, "pdfPages": len(reader.pages),
+    manifest = {"source": str(SOURCE.relative_to(ROOT)), "sha256": source_hash, "pdfPages": len(reader.pages),
                 "units": len(units), "chunks": len(chunks), "excludedUnits": [x["id"] for x in units if x["excluded"]],
                 "questionDelivery": "Load complete unit plus linked answers only for grading; windows are retrieval locators.",
                 "issues": ["p86 unrelated trailing sentence: Practice Set 1 quarantined, not embedded",
