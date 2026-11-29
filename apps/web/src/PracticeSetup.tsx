@@ -1,9 +1,18 @@
 import type { Accent, ExamId, PracticeSetRequestInput, SupportLanguage, TaskType } from "@growfun/domain";
-import { examDefinitions, tasksForExam } from "@growfun/domain";
+import { criterionCatalog, examDefinitions, tasksForExam } from "@growfun/domain";
 import { useState } from "react";
 import type { UiText } from "./i18n";
+import { ScoreReport } from "./ScoreReport";
 
 const accents: Accent[] = ["en-US", "en-GB", "en-AU", "en-CA"];
+
+// Illustrative IELTS Writing Task 2 estimate shown before the first set, so learners see what feedback looks like.
+const sampleBands = [
+  ["ielts_task_response", 6],
+  ["ielts_coherence_cohesion", 6.5],
+  ["ielts_lexical_resource", 6],
+  ["ielts_grammatical_range_accuracy", 5.5],
+] as const;
 
 function targetOptions(exam: ExamId) {
   const { min, max, step } = examDefinitions[exam].scale;
@@ -50,6 +59,15 @@ export function PracticeSetup(props: {
       <div className="setup-copy">
         <h1>{text.setupTitle}</h1>
         <p>{text.setupLead}</p>
+        <ScoreReport
+          text={text}
+          caption={text.sampleCaption}
+          scale={examDefinitions.ielts.scale}
+          overall={6}
+          rows={sampleBands.map(([id, band]) => ({ id, name: zh ? criterionCatalog[id].nameZh : criterionCatalog[id].name, band }))}
+          target={exam === "ielts" ? targetScore : 6.5}
+        />
+        <p className="muted">{text.sampleNote}</p>
       </div>
       <form
         className="panel setup-form"
@@ -83,6 +101,7 @@ export function PracticeSetup(props: {
                     className={`chip ${taskTypes.includes(task.id) ? "selected" : ""}`}
                     onClick={() => toggleTask(task.id)}
                   >
+                    <span className="bubble" aria-hidden="true" />
                     {zh ? task.nameZh : task.name}
                   </button>
                 ))}

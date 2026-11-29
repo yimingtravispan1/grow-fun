@@ -1,8 +1,10 @@
 import type { LearnerPracticeItem, LearnerPracticeSet, ObjectiveResult, ResponseAssessment } from "@growfun/domain";
-import { criterionCatalog, taskCatalog } from "@growfun/domain";
+import { criterionCatalog, examDefinitions, taskCatalog } from "@growfun/domain";
 import { useCallback, useState } from "react";
 import { api } from "./api";
 import type { UiText } from "./i18n";
+import { MicIcon, PlayIcon, ResetIcon, StopIcon } from "./icons";
+import { ScoreReport } from "./ScoreReport";
 import { speak, stopSpeaking, useDictation } from "./speech";
 
 type Props = { set: LearnerPracticeSet; text: UiText; onReset: () => void };
@@ -13,11 +15,14 @@ export function PracticeSetView({ set, text, onReset }: Props) {
     <section className="set">
       <header className="set-header">
         <div>
-          <span className="eyebrow">{set.request.exam.toUpperCase()} · {set.request.minutesAvailable} {text.minutesShort}</span>
+          <span className="eyebrow">
+            {zh ? examDefinitions[set.request.exam].nameZh : examDefinitions[set.request.exam].name} · <span className="mono">{set.request.minutesAvailable}</span> {text.minutesShort}
+          </span>
           <h1>{set.title}</h1>
           <p>{set.summary}</p>
         </div>
         <button className="secondary" onClick={onReset}>
+          <ResetIcon />
           {text.newSet}
         </button>
       </header>
@@ -69,10 +74,10 @@ function ItemCard({ set, item, index, text, zh }: { set: LearnerPracticeSet; ite
   return (
     <article className="panel item">
       <header>
-        <span className="badge">{index + 1}</span>
+        <span className="item-number mono">{String(index + 1).padStart(2, "0")}</span>
         <div>
           <span className="eyebrow">
-            {zh ? task.nameZh : task.name} · {item.durationMinutes} {text.minutesShort}
+            {zh ? task.nameZh : task.name} · <span className="mono">{item.durationMinutes}</span> {text.minutesShort}
           </span>
           <h2>{item.title}</h2>
         </div>
@@ -93,6 +98,7 @@ function ItemCard({ set, item, index, text, zh }: { set: LearnerPracticeSet; ite
               }
             }}
           >
+            {playing ? <StopIcon /> : <PlayIcon />}
             {playing ? text.stop : text.play}
           </button>
           <button className="link" onClick={() => setTranscriptVisible((value) => !value)}>
@@ -155,12 +161,13 @@ function ObjectiveItem({ set, item, text, onGraded }: { set: LearnerPracticeSet;
         return (
           <div key={question.id} className={`question ${graded ? (graded.isCorrect ? "correct" : "wrong") : ""}`}>
             <p className="prompt">
-              {index + 1}. {question.prompt}
+              <span className="qnum mono">{index + 1}</span>
+              <span>{question.prompt}</span>
             </p>
             {question.kind === "choice" && question.choices && (
               <div className="choices">
-                {question.choices.map((choice) => (
-                  <label key={choice} className={answers[question.id] === choice ? "picked" : ""}>
+                {question.choices.map((choice, position) => (
+                  <label key={choice} className={`choice ${answers[question.id] === choice ? "picked" : ""}`}>
                     <input
                       type="radio"
                       name={`${item.id}-${question.id}`}
@@ -168,7 +175,10 @@ function ObjectiveItem({ set, item, text, onGraded }: { set: LearnerPracticeSet;
                       checked={answers[question.id] === choice}
                       onChange={() => setAnswers((current) => ({ ...current, [question.id]: choice }))}
                     />
-                    {choice}
+                    <span className="bubble mono" aria-hidden="true">
+                      {String.fromCharCode(65 + position)}
+                    </span>
+                    <span>{choice}</span>
                   </label>
                 ))}
               </div>
@@ -303,10 +313,11 @@ function OpenItem({ set, item, text }: { set: LearnerPracticeSet; item: LearnerP
         }}
       />
       <div className="result-row">
-        <span className="muted">{text.words(words)}</span>
+        <span className="muted mono">{text.words(words)}</span>
         {spoken &&
           (dictation.supported ? (
             <button className="secondary" onClick={dictation.toggle}>
+              {dictation.listening ? <StopIcon /> : <MicIcon />}
               {dictation.listening ? text.stopDictation : text.startDictation}
             </button>
           ) : (
@@ -317,29 +328,48 @@ function OpenItem({ set, item, text }: { set: LearnerPracticeSet; item: LearnerP
         </button>
       </div>
       {error && <p className="error">{error}</p>}
-      {assessment && <AssessmentCard assessment={assessment} sample={sample} text={text} zh={set.request.supportLanguage === "zh-CN"} />}
+      {assessment && (
+        <AssessmentCard assessment={assessment} sample={sample} text={text} zh={set.request.supportLanguage === "zh-CN"} target={set.request.targetScore} />
+      )}
     </div>
   );
 }
 
-function AssessmentCard({ assessment, sample, text, zh }: { assessment: ResponseAssessment; sample: string | null; text: UiText; zh: boolean }) {
+function AssessmentCard({
+  assessment,
+  sample,
+  text,
+  zh,
+  target,
+}: {
+  assessment: ResponseAssessment;
+  sample: string | null;
+  text: UiText;
+  zh: boolean;
+  target: number | null;
+}) {
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const status = assessment.status === "needs_retry" ? text.statusNeedsRetry : assessment.status === "needs_review" ? text.statusNeedsReview : null;
   return (
     <div className="assessment">
-      <div className="band-row">
-        <div className="band">
-          <small>{text.estimatedBand}</small>
-          <strong>{assessment.estimatedBand ?? "—"}</strong>
-          <small>{assessment.scale.label}</small>
-        </div>
-        <div>
-          {assessment.status === "needs_retry" && <p className="warn">{text.statusNeedsRetry}</p>}
-          {assessment.status === "needs_review" && <p className="warn">{text.statusNeedsReview}</p>}
-          <p>{assessment.summary}</p>
-          <p className="muted">
-            {text.coverage(assessment.coverage)} · {text.confidence(assessment.confidence)}
-          </p>
-        </div>
+      <ScoreReport
+        text={text}
+        caption={zh ? taskCatalog[assessment.taskType].nameZh : taskCatalog[assessment.taskType].name}
+        scale={assessment.scale}
+        overall={assessment.estimatedBand}
+        rows={assessment.criteria.map((criterion) => ({
+          id: criterion.criterionId,
+          name: zh ? criterionCatalog[criterion.criterionId].nameZh : criterionCatalog[criterion.criterionId].name,
+          band: criterion.status === "estimated" ? criterion.band : null,
+        }))}
+        target={target}
+        status={status}
+      />
+      <div className="summary">
+        <p>{assessment.summary}</p>
+        <p className="muted mono">
+          {text.coverage(assessment.coverage)} · {text.confidence(assessment.confidence)}
+        </p>
       </div>
       <div className="criteria">
         {assessment.criteria.map((criterion) => {
@@ -348,7 +378,7 @@ function AssessmentCard({ assessment, sample, text, zh }: { assessment: Response
             <div key={criterion.criterionId} className={`criterion ${criterion.status}`}>
               <header>
                 <span>{zh ? definition.nameZh : definition.name}</span>
-                <strong>{criterion.status === "estimated" ? criterion.band : text.notAssessed}</strong>
+                <span className="mono">{criterion.status === "estimated" ? criterion.band : text.notAssessed}</span>
               </header>
               <p>{criterion.feedback}</p>
               {criterion.evidence.length > 0 && (
@@ -372,8 +402,9 @@ function AssessmentCard({ assessment, sample, text, zh }: { assessment: Response
           </ul>
         </div>
       )}
-      <p>
-        <strong>{text.nextStep}:</strong> {assessment.nextStep}
+      <p className="next-step">
+        <span>{text.nextStep}</span>
+        {assessment.nextStep}
       </p>
       {sample && (
         <details>

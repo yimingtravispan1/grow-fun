@@ -3,6 +3,7 @@ import { examDefinitions, interactionModeCatalog, tasksForExam } from "@growfun/
 import { useCallback, useState } from "react";
 import { api } from "./api";
 import type { UiText } from "./i18n";
+import { MicIcon, StopIcon } from "./icons";
 import { speak, useDictation } from "./speech";
 
 export function InteractionPanel({ text, supportLanguage }: { text: UiText; supportLanguage: SupportLanguage }) {
@@ -124,7 +125,8 @@ export function InteractionPanel({ text, supportLanguage }: { text: UiText; supp
                 <p>{turn.text}</p>
                 {turn.coaching && (
                   <p className="coaching">
-                    <strong>{text.coaching}:</strong> {turn.coaching}
+                    <span>{text.coaching}</span>
+                    {turn.coaching}
                   </p>
                 )}
               </li>
@@ -159,6 +161,7 @@ export function InteractionPanel({ text, supportLanguage }: { text: UiText; supp
               <div className="result-row">
                 {dictation.supported && (
                   <button type="button" className="secondary" onClick={dictation.toggle}>
+                    {dictation.listening ? <StopIcon /> : <MicIcon />}
                     {dictation.listening ? text.stopDictation : text.startDictation}
                   </button>
                 )}

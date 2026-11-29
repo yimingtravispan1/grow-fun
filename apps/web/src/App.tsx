@@ -44,11 +44,9 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="mark">G</span>
-          <div>
-            <strong>GrowFun</strong>
-            <small>{text.brandTagline}</small>
-          </div>
+          <span className="mark" aria-hidden="true" />
+          <strong>GrowFun</strong>
+          <small>{text.brandTagline}</small>
         </div>
         <nav className="tabs">
           {(["practice", "interact"] as const).map((id) => (
