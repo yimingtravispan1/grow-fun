@@ -58,9 +58,10 @@ GrowFun 是一个**雅思 / 托福备考 Agent**：用 RAG 和学习记忆建立
 2. [README.md](README.md)：运行方法与仓库结构
 3. [docs/PROJECT_BLUEPRINT.md](docs/PROJECT_BLUEPRINT.md)：产品范围、数据模型、决策记录
 4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：目标架构、Agent 编排、路线图
-5. [docs/TODO.md](docs/TODO.md)：当前优先级
-6. 按需：[PRACTICE_WORKFLOW](docs/PRACTICE_WORKFLOW.md)、[PLANNING_AGENT](docs/PLANNING_AGENT.md)、[OG_RAG](docs/OG_RAG.md)、[ACCEPTANCE](docs/ACCEPTANCE.md)、[FOUNDER_VALIDATION](docs/FOUNDER_VALIDATION.md)
-7. 工作规则：[CONTRIBUTING_FOR_AI.md](CONTRIBUTING_FOR_AI.md)
+5. [docs/ROADMAP.md](docs/ROADMAP.md)：从 Demo 到可盈利平台的实现顺序
+6. [docs/TODO.md](docs/TODO.md)：当前优先级
+7. 按需：[PRACTICE_WORKFLOW](docs/PRACTICE_WORKFLOW.md)、[PLANNING_AGENT](docs/PLANNING_AGENT.md)、[OG_RAG](docs/OG_RAG.md)、[ACCEPTANCE](docs/ACCEPTANCE.md)、[FOUNDER_VALIDATION](docs/FOUNDER_VALIDATION.md)
+8. 工作规则：[CONTRIBUTING_FOR_AI.md](CONTRIBUTING_FOR_AI.md)
 
 ## 不能破坏的硬约束
 
