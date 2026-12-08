@@ -1,14 +1,14 @@
 # Founder Validation Document
 
-Status: Draft v0.2
+Status: Draft v0.3
 Owner: Founder
-Last updated: 2026-11-19
+Last updated: 2026-12-07
 
 This document tracks evidence, not opinions. An assumption is not validated until an observable result and decision are recorded.
 
 ## 1. Working thesis
 
-Chinese-speaking IELTS and TOEFL candidates will practise regularly with a tool that generates realistic task-format items and gives criterion-level feedback in Chinese, because human feedback on writing and speaking is slow and expensive. Open-ended agent interactions (mock examiner, language helper) increase practice frequency.
+Chinese-speaking IELTS and TOEFL candidates, and the teachers who prepare them, will use an exam-prep agent that knows the learner's background and progress, follows the goals, homework and plan the teacher sets from their own courseware, chooses or generates the right practice items, and answers English questions during practice. Human feedback and personalised item selection are slow and expensive; the agent extends the teacher. Basic English conversation practice is a side task and not part of the thesis.
 
 Everything in this thesis is unvalidated. The previous children's pronunciation hypothesis (v0.1) was retired on 2026-11-19 without pilot evidence. Its assumption register is archived in git history.
 
@@ -26,6 +26,9 @@ Will exam candidates voluntarily complete writing or speaking practice with Grow
 | B4 | Learners revise and resubmit after feedback | High | ≥40% of assessed responses followed by a revision in pilot | Unvalidated |
 | B5 | Mock speaking interactions increase weekly practice | Medium | Pilot comparison of practice days with/without interaction use | Unvalidated |
 | B6 | Candidates will pay before their test date | High | Price test, deposit or pre-order conversion | Unvalidated |
+| B7 | Teachers will upload courseware and confirm agent-proposed goals, homework and plans | Critical | Teacher interviews plus a concierge test where teachers send real materials | Unvalidated |
+| B8 | Learners complete more practice when items follow the teacher's plan and their own progress than when they pick tasks themselves | High | Pilot comparison of completion and return rate | Unvalidated |
+| B9 | Teachers trust items the agent retrieves or generates enough to assign them | High | Teacher review of a sample: accept / edit / reject rates | Unvalidated |
 
 ## 4. Experiment sequence
 
@@ -34,6 +37,13 @@ Will exam candidates voluntarily complete writing or speaking practice with Grow
 - 12–15 candidates within 3 months of a test date.
 - Ask about recent preparation behaviour, feedback sources and spending.
 - **Pass condition:** at least 8 describe the same feedback gap and an active, costly workaround.
+
+### E1b: Teacher interviews and concierge courseware test
+
+- 5–8 IELTS/TOEFL teachers or tutors.
+- Ask what materials they already use, how they set homework and how they track progress.
+- Concierge: take their real courseware, produce goals, homework and items by hand or with the demo, and record what they change.
+- **Pass condition:** at least 4 send real material and would assign the resulting items.
 
 ### E2: Calibration study
 
@@ -62,6 +72,7 @@ Will exam candidates voluntarily complete writing or speaking practice with Grow
 | Date | Experiment | Observation | Confidence | Decision | Owner |
 |---|---|---|---|---|---|
 | 2026-11-19 | — | Product direction changed to IELTS/TOEFL; no evidence collected yet | Low | Begin E1 and E2 | Founder |
+| 2026-12-07 | — | Core reframed as a teacher-driven exam-prep agent; basic English conversation becomes a side task; no evidence collected yet | Low | Add B7–B9 and E1b | Founder |
 
 ## 7. Stop and pivot conditions
 
@@ -73,3 +84,4 @@ Will exam candidates voluntarily complete writing or speaking practice with Grow
 
 - v0.1: Children's pronunciation hypotheses and experiments.
 - v0.2: Replaced with IELTS/TOEFL exam-prep hypotheses, calibration study and pilot plan.
+- v0.3: Reframed as a teacher-driven exam-prep agent; added teacher assumptions B7–B9 and experiment E1b.

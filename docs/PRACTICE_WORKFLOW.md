@@ -1,7 +1,9 @@
 # Practice, Assessment and Interaction Workflows
 
 Status: implemented demo pipeline
-Last updated: 2026-11-19
+Last updated: 2026-12-07
+
+Role in the product: this is the **generate** branch of the exam-prep agent's retrieve-or-generate decision, plus grading, assessment and interactions. The decision step itself and teacher courseware constraints are not built yet; see `ARCHITECTURE.md` §0 and §6 (M3, M8).
 
 ## 1. Exam catalog (`packages/domain/src/exams.ts`)
 
@@ -73,7 +75,7 @@ Open-ended English-learning interactions are **modes**: a catalog entry in `pack
   - `done`: whether the session should end
 - **Current modes:**
   - `speaking_interview`: an examiner asks one exam-style question at a time.
-  - `language_helper`: explains English in the learner's language.
+  - `language_helper`: explains English in the learner's language. This is the **basic English conversation side task**; keep it working but do not extend core contracts for it.
 - **Adding a mode** (e.g. a writing coach or role-play scenario) means a catalog entry plus prompts or behaviour in the agent. The practice pipeline does not change.
 
 ## 5. Trust boundaries
